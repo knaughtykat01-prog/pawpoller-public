@@ -437,6 +437,7 @@ _SETTINGS = (
         "home_screen",   # what the app opens on: "start" (absent) or "overview" (spec 053)
         "rewards_equipped",   # the ring + level-up style in use (spec 051)
         "pb_import_asked", "twofa_offered", "announce_defaults_asked",   # sign-up's once-only offers (4.69.0)
+        "bgstart_asked",   # when this computer was asked the run-in-the-background question, saved or closed (096)
         "interval_changed_from",   # a hosted seat's interval before it was rounded to the allowed list (4.74.0)
         "milestone_comments", "milestone_faves", "milestone_score", "milestone_views",
         "artwork_archive_path", "artwork_da_catpath", "artwork_default_platforms", "artwork_default_rating",
@@ -495,6 +496,12 @@ _PATHS = (
     P("data/settings.vault.json.unreadable-<stamp>", _SECRET,
       "A vault that couldn't be unlocked, kept so no login is lost. Recoverable with the right key.",
       backup=_BACKUPGAPS),
+    P("data/.instance.lock", _HOUSE, "Empty. Held while PawPoller runs, so a second copy on this computer doesn't "
+      "start beside it.", backup="derivable"),
+    P("data/.show-window", _HOUSE, "Empty, and only there for a moment: a second start asking the running copy to "
+      "show its window.", backup="derivable"),
+    P("data/last_running.txt", _HOUSE, "The time PawPoller was last running, so the log can say how long it was off.",
+      backup="derivable"),
     P("data/.vault_key", _SECRET, "The key that opens the vault, when the system keyring isn't used. "
       "Kept out of backups on purpose — keep your own copy.", backup=_BACKUPGAPS),
     P("data/auto-backups/", "The database and its copies",

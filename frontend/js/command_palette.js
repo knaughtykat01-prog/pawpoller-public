@@ -48,7 +48,7 @@
         {
             label: 'Toggle theme',
             hint: 'Open Settings → Appearance',
-            href: '#/settings',
+            href: '#/settings/appearance',
             keywords: 'dark light colour color appearance',
         },
         {

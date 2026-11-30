@@ -26,7 +26,10 @@ def test_update_bat_waits_for_exit_relaunches_and_spares_user_data():
     bat = _build_update_bat("C:\\src", "C:\\app", EXE)
     assert _UPDATE_EXIT_GRACE_SECONDS >= 3, "grace must outlast the app's ~1.5s self-exit"
     assert f"timeout /t {_UPDATE_EXIT_GRACE_SECONDS}" in bat
-    assert 'robocopy "C:\\src" "C:\\app" /MIR /XD data logs' in bat   # never the user's DB/logs
+    # UPDMIRSCOPE: only PawPoller's own _internal is mirrored; the rest is copied, never purged, data/logs untouched
+    assert 'robocopy "C:\\src\\_internal" "C:\\app\\_internal" /MIR ' in bat
+    assert 'robocopy "C:\\src" "C:\\app" /E /XD _internal data logs ' in bat
+    assert sum("/MIR" in line for line in bat.splitlines()) == 1
     assert 'start "" "C:\\app\\PawPoller.exe"' in bat                  # relaunch the updated exe
     assert 'del "%~f0"' in bat                                          # script cleans itself up
 
@@ -42,10 +45,70 @@ def test_an_update_keeps_a_setup_copys_uninstaller(tmp_path):
     for name in ("unins000.exe", "unins000.dat", "data/db"):
         (app / name).parent.mkdir(exist_ok=True)
         (app / name).write_bytes(b"keep")
-    line = next(l for l in _build_update_bat(str(src), str(app), EXE).splitlines() if l.startswith("robocopy"))
-    assert subprocess.run(line, shell=True, capture_output=True, timeout=60).returncode < 8   # robocopy: <8 = ok
+    (src / "_internal").mkdir()
+    _run_robocopy(src, app)
     assert (app / EXE).read_bytes() == b"new build"
     assert all((app / n).read_bytes() == b"keep" for n in ("unins000.exe", "unins000.dat", "data/db"))
+
+
+def _run_robocopy(src, app):
+    for line in _build_update_bat(str(src), str(app), EXE).splitlines():
+        if line.startswith("robocopy"):
+            assert subprocess.run(line, shell=True, capture_output=True, timeout=60).returncode < 8   # <8 = ok
+
+
+@pytest.mark.skipif(sys.platform != "win32" or not shutil.which("robocopy"), reason="robocopy is Windows-only")
+def test_an_update_in_a_busy_folder_deletes_only_what_the_release_dropped(tmp_path):
+    """UPDMIRSCOPE: the zip is flat, so a copy unzipped straight into Downloads shares the folder with other
+    files. The update used to /MIR the whole folder and delete them all; now only _internal is mirrored."""
+    src, app = tmp_path / "new", tmp_path / "Downloads"
+    for rel, body in ((EXE, b"new build"), ("_internal/kept.pyd", b"new kept"), ("_internal/added.pyd", b"added")):
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        (src / rel).write_bytes(body)
+    for rel, body in ((EXE, b"old"), ("_internal/kept.pyd", b"old kept"), ("_internal/dropped.pyd", b"gone"),
+                      ("holiday.jpg", b"mine"), ("Taxes/2026.pdf", b"mine"), ("data/pawpoller.db", b"mine"),
+                      ("logs/app.log", b"mine")):
+        (app / rel).parent.mkdir(parents=True, exist_ok=True)
+        (app / rel).write_bytes(body)
+    _run_robocopy(src, app)
+    assert (app / EXE).read_bytes() == b"new build"
+    assert (app / "_internal/kept.pyd").read_bytes() == b"new kept"
+    assert (app / "_internal/added.pyd").read_bytes() == b"added"
+    assert not (app / "_internal/dropped.pyd").exists()              # PawPoller's own folder is mirrored
+    for rel in ("holiday.jpg", "Taxes/2026.pdf", "data/pawpoller.db", "logs/app.log"):
+        assert (app / rel).read_bytes() == b"mine", rel              # nothing else in the folder is touched
+
+
+def test_a_drive_root_copy_refuses_to_update():
+    """DRIVEROOTUPD: at `E:\\` the /MIR would delete the drive's other files. Refused before anything is written
+    (today's line only failed by accident: robocopy read `"E:\\"` as an escaped quote and exited 16)."""
+    from pathlib import Path
+    from updater import self_update_blocker
+    assert "top of a drive" in self_update_blocker(Path(Path.cwd().anchor))
+
+
+def test_a_folder_it_cannot_write_refuses_to_update(tmp_path):
+    """ALLUSERSUPD: an all-users copy sits in Program Files, which the person can't write. robocopy then gets
+    "Access is denied", changes nothing and still exits 0, so the old version relaunched as if updated."""
+    import getpass
+    import os
+    from updater import self_update_blocker
+    app = tmp_path / "app"
+    app.mkdir()
+    assert self_update_blocker(app) is None and list(app.iterdir()) == []      # writable: allowed, probe removed
+    if sys.platform == "win32":
+        user = getpass.getuser()
+        subprocess.run(["icacls", str(app), "/deny", f"{user}:(OI)(CI)(W,AD)"], check=True, capture_output=True)
+        undo = lambda: subprocess.run(["icacls", str(app), "/remove:d", user], capture_output=True)  # noqa: E731
+    else:
+        if os.geteuid() == 0:
+            pytest.skip("root can write anywhere")
+        app.chmod(0o555)
+        undo = lambda: app.chmod(0o755)  # noqa: E731
+    try:
+        assert "installed for all users" in self_update_blocker(app)
+    finally:
+        undo()
 
 
 def _extract(tmp_path, layout):
@@ -84,6 +147,13 @@ def test_single_wrapper_without_exe_is_rejected(tmp_path):
     # /MIR would purge the real install and replace it with junk.
     root = _extract(tmp_path, ["docs/readme.txt"])
     with pytest.raises(RuntimeError, match="missing PawPoller.exe"):
+        _resolve_source_dir(root, EXE)
+
+
+def test_a_payload_without_internal_is_rejected(tmp_path):
+    # UPDMIRSCOPE: a new exe over the old _internal is the 3.0.0 mismatch; refuse before anything is copied.
+    root = _extract(tmp_path, ["PawPoller.exe", "assets/icon.ico"])
+    with pytest.raises(RuntimeError, match="missing _internal"):
         _resolve_source_dir(root, EXE)
 
 

@@ -83,6 +83,7 @@ class TestMigration:
     def settings(self, monkeypatch, tmp_path):
         store = {}
         monkeypatch.setattr(config, "get_settings", lambda: dict(store))
+        monkeypatch.setattr(config, "_get_settings_state", lambda: (dict(store), False))   # vault open
         monkeypatch.setattr(config, "save_settings", lambda d: store.update(d))
         return store
 

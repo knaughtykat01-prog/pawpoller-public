@@ -24,7 +24,9 @@ def test_an_unreadable_vault_is_set_aside_never_overwritten():
     config.VAULT_PATH.write_text(json.dumps({"version": 1, "encrypted": "not-a-fernet-token"}), encoding="utf-8")
     damaged = config.VAULT_PATH.read_bytes()
     assert config.get_settings().get("fa_cookie_a") in (None, "")
-    config.save_settings({"theme": "dark"})
+    config.save_settings({"theme": "dark"})          # BGSTART: a save with no login in it leaves the vault alone
+    assert config.VAULT_PATH.read_bytes() == damaged
+    config.save_settings({"fa_cookie_a": "re-entered"})   # re-entering a login sets the old vault aside
     kept = list(config.VAULT_PATH.parent.glob(config.VAULT_PATH.name + ".unreadable-*"))
     assert len(kept) == 1 and kept[0].read_bytes() == damaged          # nothing lost
     assert config.VAULT_PATH.exists() and config.VAULT_PATH.read_bytes() != original
@@ -35,7 +37,8 @@ def test_an_unreadable_vault_is_set_aside_never_overwritten():
 def test_break_glass_never_deletes_a_vault_it_could_not_read():
     config.save_settings({"fa_cookie_a": SECRET})
     config.VAULT_PATH.write_text(json.dumps({"version": 1, "encrypted": "garbage"}), encoding="utf-8")
-    config.migrate_to_cloud()
+    with pytest.raises(config.VaultLocked):          # BGSTART: refused outright, nothing changed
+        config.migrate_to_cloud()
     assert config.VAULT_PATH.exists()
 
 
@@ -122,7 +125,7 @@ def test_the_set_aside_vault_is_owner_only(monkeypatch):
     config.save_settings({"fa_cookie_a": SECRET})
     config.VAULT_PATH.write_text(json.dumps({"version": 1, "encrypted": "garbage"}), encoding="utf-8")
     config.get_settings()
-    config.save_settings({"theme": "dark"})
+    config.save_settings({"fa_cookie_a": "re-entered"})
     assert any(n.startswith(config.VAULT_PATH.name + ".unreadable-") for n in locked), locked
 
 
@@ -132,7 +135,7 @@ def test_two_set_asides_in_the_same_second_both_survive():
     for _ in range(2):
         config.VAULT_PATH.write_text(json.dumps({"version": 1, "encrypted": "garbage"}), encoding="utf-8")
         config.get_settings()                       # read fails -> flagged unreadable
-        config.save_settings({"theme": "dark"})     # -> set aside
+        config.save_settings({"fa_cookie_a": "x"})  # a login saved -> set aside (BGSTART: not on any save)
     kept = sorted(config.VAULT_PATH.parent.glob(config.VAULT_PATH.name + ".unreadable-*"))
     assert len(kept) == 2, kept
     for k in kept:                                   # the test vault has a test_ prefix; the real one doesn't

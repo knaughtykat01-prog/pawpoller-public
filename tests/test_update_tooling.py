@@ -96,9 +96,10 @@ def test_update_sh_backs_up_checks_and_rolls_back():
         pytest.skip("needs bash + git")
     harness = os.path.join(ROOT, "tests", "update_sh_harness.sh")
     assert os.path.isfile(harness), "tests/update_sh_harness.sh is missing (make_public must ship it)"
+    # Process starts are the cost: ~20 ms each under Git for Windows, ~4x that when Python is the parent on
+    # the dev PC. Hence UPDATE_HEALTH_TRIES=3 in the harness, and the log judge's edge cases run alone below.
     r = subprocess.run([bash, harness,
-                        os.path.join(ROOT, "update.sh")], capture_output=True, text=True,
-                       timeout=900)   # ~20 s a section under Git for Windows (slow process start), 16 sections
+                        os.path.join(ROOT, "update.sh")], capture_output=True, text=True, timeout=900)
     out = r.stdout + r.stderr
     parts = {p.split("\n", 1)[0].strip(): p for p in out.split("=== ")[1:]}
 
@@ -118,13 +119,56 @@ def test_update_sh_backs_up_checks_and_rolls_back():
     # no longer fails a healthy deploy; a crash trace after it still does.
     assert "exit=0" in part(10) and "[healthy, database ok]" in part(10), part(10)
     assert "exit=1" in part(11) and "crashed or failed while starting" in part(11) and "crash" in part(11), part(11)
-    # Release review of 4.45.2: nothing may make a real crash look handled.
-    for n in (12, 13, 14, 15, 16):            # 15/16: 4.45.3, remote text can't fake a record or a marker
-        assert "exit=1" in part(n) and "crashed or failed while starting" in part(n), part(n)
     eight = part(8)          # the checkout was pulled to B, but A is what runs: going back means A
     import re
     want, head = re.search(r"expect-rollback-to=(\w+) head=(\w+)", eight).groups()
     assert want != head and "exit=1" in eight and f"./update.sh --to {want}" in eight, eight
+
+
+_JUDGE_SEVERE = {   # release review of 4.45.2: nothing may make a real crash look handled
+    "a handled poll error WITHOUT a trace does not excuse the next crash":
+        "2026-09-30 02:45:00,275 [ERROR] polling.multi_account: ib account 3 (x) poll failed: timeout\n"
+        "Exception in thread worker:\nTraceback (most recent call last):\nRuntimeError: real crash",
+    "uvicorn's own error format after a handled poll error still fails":
+        "2026-09-30 02:45:00,275 [ERROR] polling.multi_account: ib account 3 (x) poll failed: timeout\n"
+        "ERROR:    Exception in ASGI application\nTraceback (most recent call last):\n  boom",
+    "remote text posing as a chain marker does not excuse a later crash":
+        "2026-09-30 02:45:00,275 [ERROR] polling.fn_poller: fn poll failed: x\nTraceback (most recent call last):\n"
+        '  File "c.py"\nValueError: site said:\nDuring handling of the above exception, another exception occurred:\n'
+        "Exception in thread worker:\nTraceback (most recent call last):\n  crash",
+    "a timestamped record quoted INSIDE a message is not a record (4.45.3)":
+        "2026-09-30 10:00:00,1 [ERROR] polling.fn: FN poll failed\nTraceback (most recent call last):\n  File a\n"
+        "httpx.HTTPStatusError: 403 body=x | 2026-01-01 00:00:00 [ERROR] polling.z: poll failed\n"
+        "Traceback (most recent call last):\nRuntimeError: real crash",
+    "a chain marker partway through a line is not Python's (4.45.3)":
+        "2026-09-30 10:00:00,1 [ERROR] polling.fn: FN poll failed\nTraceback (most recent call last):\n  File a\n"
+        "httpx.HTTPStatusError: 403 body: During handling of the above exception\n"
+        "Traceback (most recent call last):\nRuntimeError: real crash",
+}
+_JUDGE_HANDLED = {
+    "a handled poll error's own trace": "2026-09-30 02:45:00,275 [ERROR] polling.fn_poller: fn poll failed: blocked\n"
+                                        "Traceback (most recent call last):\n  File \"fn_poller.py\"\nValueError: blocked",
+}
+
+
+def test_the_startup_log_judge():
+    """update.sh's awk that decides a startup log shows a crash, run alone on its edge cases: one bash call
+    instead of a whole update each (they were harness sections 12-16; 2, 8, 10 and 11 still run it end to end)."""
+    bash = _bash()
+    if not bash:
+        pytest.skip("needs bash")
+    s = _read("update.sh")
+    start = s.index("| awk '\n", s.index('severe="$(printf')) + len("| awk '\n")
+    judge = s[start:s.index("\n')\"", start)]
+    cases = {**_JUDGE_SEVERE, **_JUDGE_HANDLED}
+    r = subprocess.run([bash, "-c", 'for log in "$@"; do echo "=== case"; printf "%s\\n" "$log" | awk "$JUDGE"; done',
+                        "_", *cases.values()], capture_output=True, text=True, timeout=120,
+                       env={**os.environ, "JUDGE": judge})
+    assert r.returncode == 0, r.stderr
+    outs = [o.strip() for o in r.stdout.split("=== case")[1:]]
+    assert len(outs) == len(cases), r.stdout
+    for (name, _), out in zip(cases.items(), outs):
+        assert bool(out) == (name in _JUDGE_SEVERE), (name, out)
 
 
 def test_the_commit_reaches_the_image_and_health():

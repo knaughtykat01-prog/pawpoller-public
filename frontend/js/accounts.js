@@ -876,10 +876,12 @@ window.Accounts = {
         try {
             resp = await API.getPersona(id);
         } catch (err) {
+            if (App._stale(_rt)) return;
             document.getElementById('persona-detail').innerHTML =
                 `<div class="card error">Failed to load persona: ${this.esc(err.message)}</div>`;
             return;
         }
+        if (App._stale(_rt)) return;
         const p = resp.persona;
         if (!p) {
             document.getElementById('persona-detail').innerHTML =

@@ -66,10 +66,12 @@ window.Characters = {
             // operator's personas, which is who a character can belong to.
             this._personas = d.personas || [];
         } catch (err) {
-            document.getElementById('ch-list').innerHTML =
+            const el = document.getElementById('ch-list');   // gone if they left while it loaded (FECRASHSTACK)
+            if (el) el.innerHTML =
                 `<div class="empty-state">Could not load the registry: ${this.esc(err.message || err)}</div>`;
             return;
         }
+        if (!document.getElementById('ch-list')) return;
         this._draw();
     },
 

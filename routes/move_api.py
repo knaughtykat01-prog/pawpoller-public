@@ -198,7 +198,12 @@ def _version_tuple(v: str) -> tuple:
 
 def _moving_settings() -> tuple[dict, dict, str]:
     """(plain settings, logins, logins state) as they should travel."""
-    s = config.get_settings()
+    s, _unavailable = config._get_settings_state()
+    if config.vault_locked():
+        # BGSTART: the logins exist but can't be read yet; travelling without them would leave them behind on a
+        # copy that pauses itself. (Unreadable is different: nothing here can ever open them, so they travel as
+        # "unreadable" and the new copy says so.)
+        raise MoveFailed(MSG_MOVE_LOCKED)
     state = "unreadable" if getattr(config, "_vault_unreadable", False) else "sealed"
     plain = {k: v for k, v in s.items() if not config.is_credential_key(k) and not keeps_here(k)}
     creds = {k: v for k, v in s.items() if config.is_credential_key(k) and not keeps_here(k) and v}
@@ -303,9 +308,15 @@ def _run_export(phrase: str, pause: bool) -> None:
         logger.error("Move: making the moving file failed: %s", type(e).__name__)
 
 
+MSG_MOVE_LOCKED = ("PawPoller can't open your saved logins yet (your keyring is locked), so a moving file can't be "
+                   "made or brought in. Unlock it and try again.")
+
+
 @move_router.post("/export")
 def export_start(body: dict):
     phrase = _check_phrase(body.get("phrase"))
+    if config._get_settings_state()[1] and config.vault_locked():
+        raise HTTPException(409, detail=MSG_MOVE_LOCKED)
     with _EXPORT_LOCK:
         if _EXPORT.get("state") == "building":
             raise HTTPException(409, detail="A moving file is already being made.")
@@ -677,7 +688,9 @@ def apply_move(z: zipfile.ZipFile, manifest: dict, creds: dict, work: Path) -> s
     (one transaction), the settings (rolled back with the database if they fail), then media.
     A different file here at a moved file's name is kept in the safety copy, never lost.
     """
-    if getattr(config, "_vault_unreadable", False):
+    if config._get_settings_state()[1]:
+        if config.vault_locked():
+            raise MoveFailed(MSG_MOVE_LOCKED)
         raise MoveFailed("This PawPoller can't read its own sign-in store right now, so nothing was changed.")
     # 1. Checks, on a private copy of the moved database.
     moved_db = work / "pawpoller.db"

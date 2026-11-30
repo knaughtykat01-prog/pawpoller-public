@@ -299,6 +299,12 @@ const Utils = {
      * usernames, descriptions) are inserted via innerHTML.  Encodes
      * the four dangerous HTML characters: & < > "
      */
+    // app.js called Utils.showToast for years and it never existed, so those messages never showed.
+    showToast(msg, kind = 'success') {
+        const t = window.toast;
+        if (t) (t[kind] || t.info)(msg);
+    },
+
     // "4.76.0 Beta": the version as people should read it (config.RELEASE_STAGE, via index.html).
     versionLabel(v) {
         const stage = document.querySelector('meta[name="pp-release-stage"]')?.content || '';

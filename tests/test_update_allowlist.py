@@ -93,6 +93,12 @@ class TestTheRoute:
         r = client.post("/api/update/apply", json={})
         assert r.status_code == 400 and "server" in r.json()["detail"].lower() and installs == []
 
+    def test_a_copy_that_cannot_update_itself_says_why_before_downloading(self, client, installs, monkeypatch):
+        """ALLUSERSUPD / DRIVEROOTUPD: the reason comes back as the error, and nothing is downloaded."""
+        monkeypatch.setattr(updater, "self_update_blocker", lambda app_dir=None: "Run the latest Setup.")
+        r = client.post("/api/update/apply", json={})
+        assert r.status_code == 400 and r.json()["detail"] == "Run the latest Setup." and installs == []
+
 
 def test_an_open_instance_refuses_remote_callers():
     import dashboard

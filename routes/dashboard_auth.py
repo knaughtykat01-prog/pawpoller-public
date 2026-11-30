@@ -208,7 +208,10 @@ async def dashboard_login(request: Request, body: dict):
     # a log line, to prevent forged log entries (ASVS V16.4.1 log injection).
     _log_user = _sanitize_for_log(username)
 
-    settings = config.get_settings()
+    settings, unavailable = config._get_settings_state()
+    if unavailable:
+        # BGSTART (R7.5/R7.8): the password hash is in the vault. Say why, instead of "not configured".
+        raise HTTPException(409, config.vault_signin_message() or config.VAULT_LOCKED_SIGNIN)
 
     # Validate Turnstile if configured
     turnstile_secret = settings.get("turnstile_secret_key", "")
@@ -316,7 +319,10 @@ def dashboard_setup(request: Request, body: dict):
 
 
 def _dashboard_setup(request: Request, body: dict):
-    settings = config.get_settings()
+    settings, unavailable = config._get_settings_state()
+    if unavailable:
+        # BGSTART: the password hash is in the vault, so "no hash" here means locked, not "no account yet".
+        raise HTTPException(409, config.vault_signin_message() or config.VAULT_LOCKED_SIGNIN)
     if settings.get("auth_password_hash") or settings.get("dashboard_password"):
         raise HTTPException(403, "Dashboard auth is already configured. Use change-password instead.")
 
@@ -492,6 +498,8 @@ def reset_password(request: Request, body: dict):
         raise HTTPException(400, {"field": "password", "message": "Use at least 8 characters."})
     if password != confirm:
         raise HTTPException(400, {"field": "confirm", "message": "The two passwords don't match."})
+    if config._get_settings_state()[1]:   # BGSTART: the account's email and hash are in the vault
+        raise HTTPException(409, config.vault_signin_message() or config.VAULT_LOCKED_SIGNIN)
     to = account_mail.check_code("reset", body.get("code"))
     if to and to.lower() != str(config.get_settings().get("auth_email") or "").lower():
         to = None   # the account's email changed after this code was sent: it no longer counts
@@ -627,7 +635,11 @@ def signup_status(request: Request):
            "legal": legal.current(), "runtime_mode": detect_runtime_mode(),
            # 4.70.0 (spec 034): a hosted seat, and whether its invite link can still be used.
            "hosted": legal.hosted(), "claim": not account and _claim_state() == "open",
-           "email_required": _email_required()}
+           "email_required": _email_required(),
+           # BGSTART (R7.8): bare flags, so the sign-in screen can say why sign-in can't work yet.
+           "vault_locked": config.vault_locked(),
+           "vault_unreadable": config.vault_unavailable() and not config.vault_locked(),
+           "vault_message": config.vault_signin_message()}   # a fixed sentence, or ""
     from dashboard import _client_is_loopback
     if authenticated or (not account and _client_is_loopback(request)):
         # No account yet: only the person at the machine sees the rest.

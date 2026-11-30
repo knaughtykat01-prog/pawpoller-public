@@ -692,6 +692,10 @@ def _live_parent(row: dict) -> tuple[dict | None, int | None, str]:
 async def resend(comment_id: int, settings: dict | None = None, *, automatic: bool = False) -> dict:
     """Send one stored comment under its live post — Retry comment, and the automatic
     retry. Only the comment: the post itself is never posted again (FR-007)."""
+    from posting.manager import posting_off
+    off = posting_off(settings)
+    if off:
+        raise RuntimeError(off)
     conn = get_connection()
     try:
         row = cq.get(conn, comment_id)

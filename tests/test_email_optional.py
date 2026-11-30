@@ -409,6 +409,26 @@ def test_the_in_app_uninstall_removes_the_reset_item_the_app_added(tmp_path):
         assert f'del "{base}\\Microsoft\\Windows\\Start Menu\\Programs\\Reset PawPoller password.lnk"' in bat
 
 
+def test_a_portable_uninstall_removes_only_its_own_files(tmp_path):
+    """A zip unzipped straight into Downloads: the uninstall took the whole folder (4.93.0 release review)."""
+    import subprocess
+    import uninstall
+    downloads = tmp_path / "Downloads"
+    (downloads / "_internal").mkdir(parents=True)
+    (downloads / "_internal" / "python311.dll").write_bytes(b"")
+    (downloads / "PawPoller.exe").write_bytes(b"")
+    (downloads / "holiday.png").write_bytes(b"keep me")
+    plan = uninstall.UninstallPlan(uninstall.InstallType.WINDOWS_PORTABLE, str(downloads), str(tmp_path / "data"),
+                                   "", False)
+    script = uninstall._build_windows_script(plan, tmp_path, remove_data=False, remove_app=True, account_wide=False)
+    assert f'rmdir /S /Q "{downloads}"' not in script.read_text(encoding="utf-8")
+    if sys.platform != "win32":
+        return
+    subprocess.run(["cmd", "/c", str(script)], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    assert (downloads / "holiday.png").read_bytes() == b"keep me"
+    assert not (downloads / "PawPoller.exe").exists() and not (downloads / "_internal").exists()
+
+
 def test_an_emailed_reset_still_shows_the_way_past_two_step():
     """With an email, the reset page leads with the emailed code, which changes only the password. The way to turn
     two-step off sat in a closed section whose label never said so, and the sign-in hint sent people there (4.92.5)."""

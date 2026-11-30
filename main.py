@@ -223,6 +223,38 @@ _window = None      # pywebview window instance, set in main()
 _tray_always = False   # 072: connected mode keeps its tray icon (Change server… lives there)
 _conn = None           # 072: desktop_agent.Connection in connected mode
 _form_window = None    # 072: the Change server window, at most one
+_tray_failed = False   # BGSTART: the tray icon's thread raised, so nothing may hide the window
+_claim_state = None    # BGSTART: bgstart.claim()'s answer in main(); only "won" lets a sign-in start hide
+_minimized = False     # BGSTART: show() doesn't bring back a minimized window; restore() would un-maximize a hidden one
+
+
+def _hidden_start() -> bool:
+    """BGSTART (R4, FR-SEC-008): only the sign-in entry's argument hides the window, and only once this copy holds
+    the running-copy lock. With no tray, or a tray that failed, it stays hidden too (operator, 29 Nov): opening
+    PawPoller again shows it (bgstart.claim/watch_show). Without the lock ("unguarded") a second start can't reach
+    it and would run a second copy beside it, so the window opens (security review, implement stage)."""
+    import bgstart
+    return bgstart.SIGNIN_ARG in sys.argv[1:] and _claim_state == "won"
+
+
+def _start_tray(icon, setup) -> threading.Thread:
+    """Run the tray icon on its own thread. If it fails, closing quits (FR-SEC-007); a start at sign-in stays
+    hidden, since opening PawPoller again shows it, and any other start shows its window."""
+    def _run():
+        global _tray_failed
+        try:
+            icon.run(**({"setup": setup} if setup is not None else {}))
+        except Exception as e:  # noqa: BLE001
+            _tray_failed = True
+            if _hidden_start():
+                logger.error("The tray icon couldn't start (%s). PawPoller keeps running with no window; open "
+                             "PawPoller again to show it.", type(e).__name__)
+            else:
+                logger.error("The tray icon couldn't start (%s), so the window stays open.", type(e).__name__)
+                _show_window()
+    t = threading.Thread(target=_run, daemon=True, name="Tray icon")
+    t.start()
+    return t
 
 
 def _webview_start_kwargs():
@@ -271,9 +303,21 @@ def _show_window(icon=None, item=None):
     """
     global _window
     if _window is not None:
+        if _minimized:
+            _window.restore()    # a second start brings back a minimized window too (BGSTART)
         _window.show()           # Make the hidden pywebview window visible again
     if _tray_icon is not None and not _tray_always:
         _tray_icon.visible = False  # Hide the tray icon until next minimize
+
+
+def _track_minimized(w) -> None:
+    """BGSTART: remember whether the window is minimized, so _show_window restores only then."""
+    def _set(value):
+        global _minimized
+        _minimized = value
+    w.events.minimized += lambda: _set(True)
+    w.events.restored += lambda: _set(False)
+    w.events.maximized += lambda: _set(False)
 
 
 def _open_signin_helper(icon=None, item=None):
@@ -386,7 +430,9 @@ def _on_closing():
         unblocks webview.start(), letting main() proceed to shutdown.
     """
     global _tray_icon, _window
-    if _minimize_to_tray_enabled():
+    import bgstart
+    # BGSTART (FR-010): hiding needs a tray to come back from. With none (some Linux desktops), closing quits.
+    if _minimize_to_tray_enabled() and bgstart.tray_available() and not _tray_failed:
         logger.info("Minimising to system tray instead of closing.")
         if _window is not None:
             _window.hide()        # Hide window but keep process running
@@ -559,20 +605,48 @@ def main():
         if own:
             _wait_for_enter()
         raise SystemExit(rc)
+    # BGSTART (FR-SEC-004): one running copy per data folder, decided before the update gate, the database or
+    # anything else. A second start asks the running copy to show its window (a start at sign-in just exits).
+    import bgstart
+    global _claim_state
+    _claim_state = bgstart.claim(sys.argv[1:], config.DATA_DIR)
+    if _claim_state == "held":
+        logger.info("PawPoller is already running on this computer, so this start exits%s.",
+                    "" if bgstart.SIGNIN_ARG in sys.argv[1:] else " (the running copy was asked to show its window)")
+        raise SystemExit(0)
+    # FR-SEC-003: the vault key from the keyring, asked on a worker thread while the update gate runs; waited for
+    # (at most 15 s) before anything reads a login.
+    config.start_keyring_ask()
     try:
         import update_gate
-        _gate = update_gate.run()
+        _gate = update_gate.run(signin=_hidden_start())   # a hidden sign-in start updates unseen
         logger.info("Startup update gate: %s", _gate)
         if str(_gate).startswith("failed:"):
             import techcentre
             techcentre.report("update", "update_gate.run", "UpdateFailed", str(_gate))
     except Exception as e:
         logger.warning("Startup update gate skipped: %s", e)
+    if not config.wait_for_vault(15) and config.vault_locked():
+        logger.warning("The keyring hasn't given the vault key yet; saved logins wait until it does.")
+    if bgstart.packaged_normal_folder():
+        try:
+            config.repair_startup_entry()   # FR-SEC-001: only a broken entry, as the same kind; after the lock
+        except Exception as e:  # noqa: BLE001 — never stops a start
+            logger.warning("Checking the open-at-sign-in entry failed: %s", type(e).__name__)
     if sys.platform == "win32" and getattr(sys, "frozen", False):
         threading.Thread(target=_repair_start_menu_quietly, daemon=True, name="Start menu repair").start()
     from desktop_agent import connect_target, decide_mode
     settings = config.get_settings()
     if decide_mode(sys.argv[1:], settings) == "connected":
+        if config.vault_unavailable():
+            # BGSTART: the server's key is in the vault. Never fall back to standalone (it would start its own
+            # pollers beside the server). Locked: wait in the connected window. Unreadable (no key here will ever
+            # open it): the window's Change server… takes the address and key again; saving sets the old vault aside.
+            if config.vault_locked():
+                logger.warning("connected mode: the saved logins are locked, so the server waits for the keyring")
+                return run_connected("", "", locked=True)
+            logger.warning("connected mode: the saved logins can't be read here, so Change server… asks again")
+            return run_connected("", "")
         url, key = connect_target(sys.argv[1:], settings)
         if url and key:
             return run_connected(url, key)
@@ -764,20 +838,21 @@ def _desktop_confirm(title, text):
     return w.create_confirmation_dialog(title, text) if w is not None else None
 
 
-def _open_standalone_window(webview, url):
-    """The standalone window's whole setup in one place, so the tests drive what ships (074 R1, R5)."""
+def _open_standalone_window(webview, url, hidden: bool = False):
+    """The standalone window's whole setup in one place, so the tests drive what ships (074 R1, R5). *hidden*: a
+    start at sign-in with a tray (BGSTART); the same hardened window, just not shown yet."""
     global _sa_webview, _sa_window, _sa_url
     desktop_gate.harden(webview)                 # before any window: transport guard + permissions
     _sa_webview, _sa_url = webview, url
     desktop_gate.set_confirm(_desktop_confirm)   # turns on the folder rule (FR-SEC-008)
-    w = webview.create_window("PawPoller", url=url, width=1200, height=800, min_size=(800, 500))
+    w = webview.create_window("PawPoller", url=url, width=1200, height=800, min_size=(800, 500), hidden=hidden)
     desktop_gate.mark_standalone(w, url)
     _sa_window = w
     w.expose(*STANDALONE_ACTIONS)
     return w
 
 
-def run_connected(server_url: str, api_key: str):
+def run_connected(server_url: str, api_key: str, locked: bool = False):
     """A window onto the server + the local agent (SYNCTRUTH, 4.13.0).
 
     No init_db, no pollers, no scheduler, no Telegram bot, no auto-sync, no mirror
@@ -795,7 +870,7 @@ def run_connected(server_url: str, api_key: str):
     desktop_agent.retire_local_database(config.DATA_DIR)
     settings = config.get_settings()
     queue = desktop_agent.Queue()
-    agent = desktop_agent.Agent(server_url, api_key, queue=queue) if api_key else None
+    agent = desktop_agent.Agent(server_url, api_key, queue=queue) if (api_key and not locked) else None
 
     def _load_url(u):
         if _window is not None:
@@ -823,12 +898,16 @@ def run_connected(server_url: str, api_key: str):
 
     _tray_always = True
     _tray_icon = _create_tray_icon(connected=True)
-    threading.Thread(target=_tray_icon.run, daemon=True).start()   # default setup: visible
+    _start_tray(_tray_icon, None)   # default setup: visible
 
     # 072 R1: no js_api. pywebview resolves any dotted attribute path a page sends on a js_api
     # object, so a server page could walk from it to the key; exposed names are looked up exactly.
-    kwargs: dict = dict(width=1200, height=800, min_size=(800, 500))
-    if agent is None:
+    kwargs: dict = dict(width=1200, height=800, min_size=(800, 500), hidden=_hidden_start())
+    if locked:
+        _window = webview.create_window("PawPoller", html=_conn.locked_html(), **kwargs)
+        threading.Thread(target=_open_server_once_unlocked, args=(_conn,), daemon=True,
+                         name="Wait for the keyring").start()
+    elif agent is None:
         _window = webview.create_window("PawPoller", html=_conn.unbound_html(), **kwargs)
     elif agent.server_reachable():
         _window = webview.create_window("PawPoller", url=server_url, **kwargs)
@@ -838,12 +917,58 @@ def run_connected(server_url: str, api_key: str):
     _window.expose(*_conn.main_functions())
     _window.events.closing += _on_closing
     _window.events.closed += _close_change_server_window
+    _track_minimized(_window)
+    import bgstart
+    bgstart.watch_show(config.DATA_DIR, _show_window)   # a second start asks this copy to show its window
     webview.start(**_webview_start_kwargs())
     if _tray_icon is not None:
         _tray_icon.stop()
     if _conn.agent is not None:
         _conn.agent.stop()
     logger.info("Window closed — shutting down (connected).")
+
+
+def _open_server_once_unlocked(conn, interval: float = 30.0, sleep=time.sleep) -> None:
+    """BGSTART: a connected desktop that started locked re-reads every *interval* seconds; once the vault opens,
+    the address and key are worked out again (an override address never gets the saved key) and the server opens."""
+    from desktop_agent import connect_target
+    while True:
+        sleep(interval)
+        fresh, unavailable = config._get_settings_state()
+        if unavailable and config.vault_locked():
+            continue
+        # Opened: work the target out again. Unreadable (the keyring answered, nothing opens it): no address or
+        # key, so the window offers Change server… instead of waiting for ever.
+        url, key = connect_target(sys.argv[1:], fresh) if not unavailable else ("", "")
+        logger.info("The vault %s: connected mode stops waiting.", "opened" if not unavailable else "can't be read")
+        conn.unlocked(url, key)
+        return
+
+
+def _start_local_polling(setup_mode: str) -> None:
+    # One thread per platform in the poll-cycle registry (4.3.2). The
+    # sixteen hand-written starts this replaced stopped at `ig`; the count
+    # in this log line was hard-coded at 11 and had been wrong for longer.
+    from polling.desktop_pollers import start_all
+    started = start_all()
+    logger.info("Polling owner: local desktop (mode=%s) — started %d poller threads: %s",
+                setup_mode, len(started), ", ".join(started))
+
+    logger.info("Starting Telegram digest scheduler...")
+    digest_thread = threading.Thread(target=_start_digest_scheduler, daemon=True)
+    digest_thread.start()
+
+
+def _poll_once_unlocked(interval: float = 30.0, sleep=time.sleep) -> None:
+    """BGSTART: an older install with no saved mode is told apart by a key in the vault. Started locked, it waits
+    for the vault, then polls only if it turns out to be standalone (never beside its server)."""
+    while True:
+        sleep(interval)
+        _s, unavailable = config._get_settings_state()
+        if not unavailable:
+            if config.get_polling_owner("desktop") == "local":
+                _start_local_polling("(inferred, after the vault opened)")
+            return
 
 
 def run_standalone():
@@ -895,19 +1020,13 @@ def run_standalone():
     # owns the poll loop. Starting our own pollers would duplicate every
     # request and double-fire "all polls complete" notifications.
     polling_owner = config.get_polling_owner("desktop")
-    setup_mode = config.get_settings().get("setup_mode") or "(inferred)"
+    _saved_mode = config.get_settings().get("setup_mode")
+    setup_mode = _saved_mode or "(inferred)"
     if polling_owner == "local":
-        # One thread per platform in the poll-cycle registry (4.3.2). The
-        # sixteen hand-written starts this replaced stopped at `ig`; the count
-        # in this log line was hard-coded at 11 and had been wrong for longer.
-        from polling.desktop_pollers import start_all
-        started = start_all()
-        logger.info("Polling owner: local desktop (mode=%s) — started %d poller threads: %s",
-                    setup_mode, len(started), ", ".join(started))
-
-        logger.info("Starting Telegram digest scheduler...")
-        digest_thread = threading.Thread(target=_start_digest_scheduler, daemon=True)
-        digest_thread.start()
+        _start_local_polling(setup_mode)
+    elif not _saved_mode and config.vault_unavailable():
+        logger.info("Polling owner: unknown until the vault opens (no saved mode) — waiting before polling")
+        threading.Thread(target=_poll_once_unlocked, daemon=True, name="Poll once unlocked").start()
     else:
         logger.info("Polling owner: remote server (mode=%s) — local pollers + digest skipped",
                     setup_mode)
@@ -942,18 +1061,16 @@ def run_standalone():
                            ("Trello outbox", run_trello_outbox)):
         threading.Thread(target=_target, daemon=True, name=_name).start()
 
-    # --- Step 3: System tray icon (initially hidden) ---
+    # --- Step 3: System tray icon (hidden, unless this is a start at sign-in) ---
     _tray_icon = _create_tray_icon(helper=True)
-    # pystray's default setup callback sets visible=True, which would show
-    # the tray icon immediately.  We pass a no-op lambda to override that
-    # behaviour so the icon starts HIDDEN and only appears when the user
-    # triggers minimize-to-tray via _on_closing().
-    tray_thread = threading.Thread(
-        target=_tray_icon.run,
-        kwargs={"setup": lambda icon: None},  # No-op: keep icon hidden on start
-        daemon=True,
-    )
-    tray_thread.start()
+    # pystray's default setup callback sets visible=True. A normal start passes a no-op so the icon stays
+    # HIDDEN until minimise-to-tray (_on_closing). BGSTART: a start at sign-in opens to the tray, so its icon is
+    # the only thing shown (where there is a tray; with none it runs with nothing shown).
+    import bgstart
+    if _hidden_start() and bgstart.tray_available():
+        _start_tray(_tray_icon, lambda icon: setattr(icon, "visible", True))
+    else:
+        _start_tray(_tray_icon, lambda icon: None)
     logger.info("System tray icon ready.")
 
     # --- Step 4: Wait for the server to accept connections ---
@@ -1022,13 +1139,17 @@ def run_standalone():
     _helper_sender = _da.HelperSender()
     _helper_sender.start()
 
-    logger.info("Opening native window at %s", url)
-    _window = _open_standalone_window(webview, url)   # 074: five named actions, no js_api object
+    hidden = _hidden_start()
+    logger.info("Opening native window at %s%s", url, " (hidden: started at sign-in)" if hidden else "")
+    _window = _open_standalone_window(webview, url, hidden)   # 074: five named actions, no js_api object
+    import bgstart
+    bgstart.watch_show(config.DATA_DIR, _show_window)   # a second start asks this copy to show its window
 
     # Register the closing callback so we can intercept the close event
     # and redirect to tray instead of exiting (when that setting is on).
     # pywebview uses += to add event handlers (observer pattern).
     _window.events.closing += _on_closing
+    _track_minimized(_window)
 
     # --- Step 6: Block until the window is destroyed ---
     # webview.start() runs the native event loop on the main thread.

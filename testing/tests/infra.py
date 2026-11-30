@@ -169,11 +169,11 @@ async def t_vault_crypto(ctx: TestContext) -> None:
     # the running app reads.
     import json
 
-    try:
-        from cryptography.fernet import Fernet
-        key = config._get_vault_key()  # surfaces a real failure if crypto/keyring is broken
-    except Exception as exc:  # noqa: BLE001
-        raise ctx.skip(f"vault key unavailable: {exc}")
+    from cryptography.fernet import Fernet
+    config.get_settings()
+    key = config._vault_key   # BGSTART: the key that opened the vault; a self-test never makes or asks for one
+    if not key:
+        raise ctx.skip("the vault isn't open (no vault yet, or its key isn't available)")
 
     payload = {"sample": "diagnostic", "n": 42}
     f = Fernet(key)
@@ -190,15 +190,13 @@ async def t_vault_crypto(ctx: TestContext) -> None:
     description="Verify the vault key is reachable (keyring or .vault_key dotfile).",
 )
 async def t_vault_key_source(ctx: TestContext) -> None:
-    getter = getattr(config, "_get_vault_key", None)
-    if getter is None:
-        raise ctx.skip("_get_vault_key not available in this build")
-    try:
-        key = getter()
-    except Exception as exc:  # noqa: BLE001
-        raise AssertionError(f"_get_vault_key raised: {exc}") from exc
+    config.get_settings()
+    if config.vault_locked():
+        raise AssertionError("the vault is locked: the keyring hasn't given its key")
+    key = config._vault_key   # BGSTART: the remembered key; never asks the keyring or makes a key
     if not key:
-        raise ctx.skip("vault not enabled (no key configured)")
+        raise ctx.skip("no vault yet, or no key on this computer opens it")
+    ctx.detail("key_source", config.vault_key_source())
     ctx.detail("key_present", True)
     ctx.detail("key_bytes", len(key) if isinstance(key, (bytes, str)) else None)
 

@@ -465,7 +465,38 @@ def _owner_error(artwork, platform: str, account_id: int | None) -> str | None:
         conn.close()
 
 
-def _refused(platform: str, err: Exception, **extra) -> dict[str, Any]:
+VAULT_LOCKED_REASON = "PawPoller can't open your saved logins yet (your keyring is locked). Posts wait until it can."
+
+
+def posting_off(settings: dict | None = None) -> str:
+    """Why nothing may be sent to a site right now, or ''. Settings → Publishing's switch is the master on/off for
+    every send, by hand or on a schedule (POSTSWITCH); a copy that moved to another PawPoller never sends."""
+    import config
+    if settings is None:
+        settings, unavailable = config._get_settings_state()
+    else:
+        unavailable = config.vault_unavailable()
+    if settings.get("moved_away_at"):
+        return "This copy of PawPoller moved to another one, so it doesn't post any more."
+    if unavailable:
+        # BGSTART: the logins are in the vault; a send now would go out with none (FR-SEC-003).
+        if config.vault_locked():
+            return VAULT_LOCKED_REASON
+        return ("PawPoller can't open your saved logins on this computer. Enter them again in Settings; "
+                "the old ones are kept aside.")
+    if not settings.get("posting_enabled", False):
+        return "Posting is switched off. Turn it on in Settings → Publishing."
+    return ""
+
+
+def _off_results(platforms: list[str] | None, why: str) -> list[dict[str, Any]]:
+    """One refused row per site, or one line when no sites were named (update everything)."""
+    if platforms:
+        return [_refused(p, why) for p in platforms]
+    return [{"status": "posting_off", "message": why, "success": False, "error": why}]
+
+
+def _refused(platform: str, err: Exception | str, **extra) -> dict[str, Any]:
     """A result row for a platform the persona guard refused — same shape as a
     poster failure so the results panel renders it beside the others."""
     return {"platform": platform, "success": False, "url": "", "error": str(err),
@@ -688,6 +719,9 @@ async def post_story(
 ) -> list[dict[str, Any]]:
     """`_post_story` inside one CleanRun (spec 071): the cover / chapter picture / promo card goes
     out cleaned, and every copy is removed however the run ends."""
+    off = posting_off()
+    if off:
+        return _off_results(platforms, off)
     from posting import metadata_strip
     with metadata_strip.CleanRun() as run:
         return await _post_story(story_name, platforms, chapters, extras, account_ids, persona_id,
@@ -1193,6 +1227,11 @@ async def post_artwork(
     Returns:
         List of result dicts with platform, success, url, error.
     """
+    off = posting_off()
+    if off:
+        results = _off_results(platforms, off)
+        _close_pending(pending or {}, results)       # a background publish wrote its rows first
+        return results
     from posting import artwork_reader
     account_ids = account_ids or {}
     artwork = artwork_reader.load_artwork(artwork_name)   # an unknown piece raises before any row
@@ -1491,6 +1530,9 @@ async def update_story(
     account_filter: int | None = None,
 ) -> list[dict[str, Any]]:
     """`_update_story` inside one CleanRun (spec 071)."""
+    off = posting_off()
+    if off:
+        return _off_results(platforms, off)
     from posting import metadata_strip
     with metadata_strip.CleanRun() as run:
         return await _update_story(story_name, platforms, chapters, extras, account_filter, run=run)
@@ -1724,6 +1766,9 @@ async def update_artwork(
 ) -> list[dict[str, Any]]:
     """`_update_artwork` inside one CleanRun (spec 071): a re-uploaded picture goes out cleaned,
     and its copy is removed however the run ends."""
+    off = posting_off()
+    if off:
+        return _off_results(platforms, off)
     from posting import metadata_strip
     with metadata_strip.CleanRun() as run:
         return await _update_artwork(artwork_name, platforms, account_filter, extras, run=run)
@@ -1958,6 +2003,9 @@ async def update_all_changed(
     Returns:
         Aggregated list of result dicts from all update_story() calls.
     """
+    off = posting_off()
+    if off:
+        return _off_results(None, off)
     from posting.sync import get_changed_stories
 
     changed = get_changed_stories()

@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+import sys
 import tempfile
 from pathlib import Path
 
@@ -11,6 +12,37 @@ import pytest
 # Patch config before any PawPoller imports so DB/settings point to temp locations
 _tmpdir = tempfile.mkdtemp(prefix="pawpoller_test_")
 os.environ["PAWPOLLER_TEST_MODE"] = "1"
+# BGSTART (096): config reads its data folder AND the settings/vault at import, so the data folder is a temp one
+# before the first `import config` (it used to be the checkout's own data folder). The vault key is assigned, never
+# kept from the shell: a shell holding a real key or key file must not leak into the suite. Tests that exercise key
+# resolution monkeypatch these themselves.
+os.environ["PAWPOLLER_APPDATA_DIR"] = str(Path(_tmpdir) / "appdata")
+os.environ["PAWPOLLER_VAULT_KEY"] = "TXu0kJpQb3y0b7lO8Yv7zQm0p9mJ3f7eYk2lJx3YH0s="
+os.environ.pop("PAWPOLLER_VAULT_KEY_FILE", None)
+os.environ["XDG_CONFIG_HOME"] = str(Path(_tmpdir) / "xdg")   # the Linux sign-in entry's folder
+
+
+class _StandInKeyring:
+    """The suite never reaches the real OS keyring: this records what was asked and holds nothing real."""
+
+    def __init__(self):
+        self.calls, self.store = [], {}
+
+    def get_password(self, service, name):
+        self.calls.append(("get", service, name))
+        return self.store.get((service, name))
+
+    def set_password(self, service, name, value):
+        self.calls.append(("set", service, name))
+        self.store[(service, name)] = value
+
+    def delete_password(self, service, name):
+        self.calls.append(("delete", service, name))
+        self.store.pop((service, name), None)
+
+
+import sys as _sys
+_sys.modules["keyring"] = _StandInKeyring()
 
 import config
 config.DB_PATH = Path(_tmpdir) / "test.db"
@@ -18,12 +50,6 @@ config.SETTINGS_PATH = Path(_tmpdir) / "test_settings.json"
 # The vault is always-on: save_settings() writes VAULT_PATH on every save,
 # so it MUST be redirected or the suite would clobber the real vault.
 config.VAULT_PATH = Path(_tmpdir) / "test_settings.vault.json"
-# Deterministic operator key for the whole suite — keeps _get_vault_key()
-# away from the real OS keyring / dotfile. Tests that exercise key
-# resolution explicitly monkeypatch these env vars themselves.
-if not os.environ.get("PAWPOLLER_VAULT_KEY"):
-    from cryptography.fernet import Fernet
-    os.environ["PAWPOLLER_VAULT_KEY"] = Fernet.generate_key().decode()
 # Write minimal settings
 config.SETTINGS_PATH.write_text("{}", encoding="utf-8")
 
@@ -114,12 +140,34 @@ def _isolated_db(tmp_path, monkeypatch, _db_template):
     monkeypatch.setattr(config, "DB_PATH", db_path)
     monkeypatch.setattr(config, "SETTINGS_PATH", tmp_path / "test_settings.json")
     monkeypatch.setattr(config, "VAULT_PATH", tmp_path / "test_settings.vault.json")
-    config.SETTINGS_PATH.write_text("{}", encoding="utf-8")
+    # POSTSWITCH: the posting switch now stops every send, so a test starts as an owner who has it on;
+    # the switch's own tests turn it off (tests/test_posting_switch.py).
+    config.SETTINGS_PATH.write_text('{"posting_enabled": true}', encoding="utf-8")
     # turn_skips' in-memory twin: a test that polls can record a skip, and a later test on the same worker then
     # read it (found by the random-order run, test_health_details).
     from polling import last_check
     monkeypatch.setattr(last_check, "_skips", {})
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_real_keys(monkeypatch):
+    """BGSTART (096): every test starts with a fresh stand-in keyring, no remembered vault key, and registry writes
+    that raise, so no test can read or pin the operator's real key or write a real sign-in entry. A test that needs
+    a keyring or registry puts its own stand-in in with monkeypatch."""
+    monkeypatch.setitem(sys.modules, "keyring", _StandInKeyring())
+    config._reset_vault_state()
+    try:
+        import winreg
+    except ImportError:
+        winreg = None
+    if winreg is not None:
+        def _refused(*a, **k):
+            raise OSError("tests: registry writes are blocked (tests/conftest.py)")
+        for name in ("SetValueEx", "DeleteValue", "CreateKey", "CreateKeyEx", "DeleteKey"):
+            monkeypatch.setattr(winreg, name, _refused)
+    yield
+    config._reset_vault_state()
 
 
 @pytest.fixture(autouse=False)

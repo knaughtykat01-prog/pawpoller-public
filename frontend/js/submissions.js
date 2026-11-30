@@ -75,10 +75,12 @@ window.Submissions = {
         try {
             disc = await API.getDiscovered();
         } catch (err) {
+            if (App._stale(_rt)) return;
             document.getElementById('disc-list').innerHTML =
                 `<div class="card error">Failed to load: ${this.esc(err.message)}</div>`;
             return;
         }
+        if (App._stale(_rt)) return;
         this._discItems = (disc && disc.discovered) || [];
         this._paintDiscovered();
     },

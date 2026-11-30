@@ -195,7 +195,8 @@ fi
 # Wait for it to answer again — on the NEW commit, not the old container
 # still draining — and report the new version.
 after=""; after_commit=""
-for _ in $(seq 1 90); do
+# 90 one-second tries. The test harness sets fewer: each try is ~10 process starts, slow on Windows.
+for _ in $(seq 1 "${UPDATE_HEALTH_TRIES:-90}"); do
   h="$(health_now)"
   after="$(printf '%s' "$h" | field version)"
   after_commit="$(printf '%s' "$h" | field commit)"

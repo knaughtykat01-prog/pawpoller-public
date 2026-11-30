@@ -204,6 +204,8 @@ const Posting = {
             // Counted server-side rather than from `queue`, so the number in the
             // button is the number the DELETE will actually match.
             this._clearable = await API.getClearableQueue().catch(() => null);
+            // POSTSWITCH: with posting switched off nothing here goes out, so the page says that, not "overdue"
+            this._postingOff = await API.getPostingSettings().then((s) => !s.posting_enabled).catch(() => false);
             if (!this._queueView) this._queueView = 'list';
             this._paintQueue();
         } catch (err) {
@@ -240,10 +242,12 @@ const Posting = {
         // Honest wording (HOSTFREE rung 1, 4.11.0): a server sends on time; a desktop only
         // sends while it is open, and catches up within a minute of the next launch.
         const overdue = scheduled.filter(q => this._isOverdue(q)).length;
-        const rule = this._sendsOnTime()
+        const rule = this._postingOff
+            ? '<strong>Posting is switched off</strong>, so nothing here goes out until you turn it on in <a href="#/settings/publishing">Settings &rarr; Publishing</a>.'
+            : this._sendsOnTime()
             ? 'The server sends them on time.'
             : 'They go out at their time while PawPoller is open &mdash; otherwise the next time you open it.';
-        const overdueNote = overdue ? ` <strong>${overdue} overdue</strong> &mdash; sending at the next check.` : '';
+        const overdueNote = overdue && !this._postingOff ? ` <strong>${overdue} overdue</strong> &mdash; sending at the next check.` : '';
         const schedNote = scheduled.length
             ? `<p class="page-subtitle">${scheduled.length} scheduled &middot; ${queue.length} total. ${rule}${overdueNote}</p>`
             : `<p class="page-subtitle">${queue.length} items</p>`;
@@ -364,7 +368,7 @@ const Posting = {
                 const pending = item.status === 'pending';
                 const isOverdue = this._isOverdue(item);
                 const statusBadge = isOverdue
-                    ? `<span class="status-badge status-overdue" title="${this._sendsOnTime() ? 'Sending at the next check' : 'Its time passed while PawPoller was closed; it sends at the next check'}">overdue</span>`
+                    ? `<span class="status-badge status-overdue" title="${this._postingOff ? 'Posting is switched off: it waits until you turn it on in Settings → Publishing' : this._sendsOnTime() ? 'Sending at the next check' : 'Its time passed while PawPoller was closed; it sends at the next check'}">overdue</span>`
                     : `<span class="status-badge status-${item.status}">${item.status}</span>`;
                 let actions = '';
                 if (pending && item.scheduled_at) {

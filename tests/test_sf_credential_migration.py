@@ -20,6 +20,7 @@ def captured(monkeypatch):
     state = {"settings": {}, "deleted": []}
 
     monkeypatch.setattr(config, "get_settings", lambda: dict(state["settings"]))
+    monkeypatch.setattr(config, "_get_settings_state", lambda: (dict(state["settings"]), False))   # vault open
 
     def fake_delete(keys):
         state["deleted"].extend(keys)

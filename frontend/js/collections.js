@@ -70,10 +70,12 @@ window.Collections = {
             // other order.
             this._items = items;
         } catch (err) {
+            if (App._stale(_rt)) return;   // they left while it loaded: #coll-grid is gone (FECRASHSTACK)
             document.getElementById('coll-grid').innerHTML =
                 `<div class="card error">Failed to load collections: ${this.esc(err.message)}</div>`;
             return;
         }
+        if (App._stale(_rt)) return;
         const grid = document.getElementById('coll-grid');
         if (!items.length) {
             grid.innerHTML = `
@@ -208,10 +210,12 @@ window.Collections = {
         try {
             c = await API.getCollection(id);
         } catch (err) {
+            if (App._stale(_rt)) return;
             document.getElementById('coll-detail').innerHTML =
                 `<div class="card error">${err.status === 404 ? 'Collection not found.' : 'Failed to load: ' + this.esc(err.message)} <a href="#/collections">Back</a></div>`;
             return;
         }
+        if (App._stale(_rt)) return;
         this._current = c;
         const t = c.totals || {};
         const locs = c.locations || [];

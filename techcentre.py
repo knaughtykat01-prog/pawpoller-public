@@ -149,6 +149,10 @@ _PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"(?i)([A-Z]:\\Users\\)[^\\\s]+"), r"\1<user>"),
     (re.compile(r"(/home/|/Users/)[^/\s]+"), r"\1<user>"),
     (re.compile(r"(?<![\w/])@[A-Za-z0-9_.]{2,}"), "@…"),
+    # A browser stack frame keeps only its script's file name and line (`app.js:1234:17`), which no
+    # person is in; the rule below cut it to the host and left a crash with no place (FECRASHSTACK).
+    # No `?` in the host or path and no `:` in the query: the looser form took 10 s on 8 KB of `http://a/b.js?`.
+    (re.compile(r"https?://[^/\s?]+/(?:[^\s\"'()?]*/)?([\w.-]+\.m?js)(?:\?[^\s\"'():]*)?(:\d+(?::\d+)?)"), r"\1\2"),
     (re.compile(r"(https?://[^/\s]+)/[^\s\"']*"), r"\1/…"),
 ]
 _handles_cache: tuple[float, list[str]] = (0.0, [])
@@ -777,7 +781,7 @@ def band(n: int) -> str:
 def packaging() -> str:
     if Path("/.dockerenv").exists():
         return "docker"
-    if os.environ.get("APPIMAGE"):
+    if config.appimage_path():   # BGSTART (R10): not an $APPIMAGE inherited from another app
         return "appimage"
     if getattr(sys, "frozen", False):
         if sys.platform == "win32" and (Path(sys.executable).parent / "unins000.exe").exists():

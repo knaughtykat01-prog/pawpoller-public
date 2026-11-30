@@ -182,70 +182,258 @@ def _operator_vault_key() -> bytes | None:
     return key
 
 
-def _get_vault_key() -> bytes:
-    """Derive or retrieve the encryption key for the credential vault.
+class VaultLocked(RuntimeError):
+    """The vault exists but its key isn't available yet (a locked or slow keyring), so a write that would change it
+    is refused rather than lose the logins in it (BGSTART, FR-SEC-003)."""
 
-    Resolution order:
-      1. Operator-supplied key (``PAWPOLLER_VAULT_KEY`` / ``_FILE``) — use this
-         on a server so the key is not stored next to the ciphertext.
-      2. The system keyring (desktop — key held separately from the vault).
-      3. Fallback: a machine-local ``.vault_key`` dotfile in DATA_DIR. This
-         sits on the same volume as the vault, so it is only as safe as the
-         volume; prefer PAWPOLLER_VAULT_KEY on a server.
-    """
-    op_key = _operator_vault_key()
-    if op_key:
-        return op_key
+
+VAULT_LOCKED_MESSAGE = ("PawPoller can't open your saved logins yet (your keyring is locked), so this can't be saved. "
+                        "Unlock it and try again.")
+# What the sign-in screen says while the vault can't be opened (R7.8). Unreadable can't be fixed by unlocking
+# anything, so it points to the password reset instead.
+VAULT_LOCKED_SIGNIN = ("PawPoller can't open your saved logins and sign-in yet: unlock your computer's keyring "
+                       "(it may be asking you now). PawPoller keeps trying.")
+VAULT_UNREADABLE_SIGNIN = ("PawPoller can't open your saved logins with the key on this computer (for example after "
+                           "restoring a backup from another computer). Use the password reset in the guide to get "
+                           "back in; your old logins are kept aside, not deleted.")
+
+
+def vault_signin_message() -> str:
+    """The sign-in screen's sentence for the vault's state as of the last read ("" while it opens)."""
+    return VAULT_LOCKED_SIGNIN if _vault_locked else VAULT_UNREADABLE_SIGNIN if _vault_unreadable else ""
+
+# ── Vault key state (BGSTART, research R7 + addendum) ─────────────────────────────────────────────────────────
+# The key that opened the vault is remembered for the run and used to write it; only _decrypt_vault (under
+# _settings_lock) changes these. The OS keyring is never asked from a settings read: a worker thread asks it
+# (start_keyring_ask) and hands its answer over as _keyring_candidate, so a keyring that is locked at sign-in, or
+# hangs, can neither stall every settings call nor push PawPoller into making a new key beside the real one.
+_vault_key: bytes | None = None
+_vault_key_source: str | None = None        # "operator" | "dotfile" | "keyring"
+_vault_locked = False                       # the vault exists and no key we have opens it, keyring not answered yet
+# True while the vault file exists but the last read of it failed for good (the keyring answered, or there is no
+# keyring, and nothing opens it: a restore from another computer, a lost key file, a damaged file).
+_vault_unreadable = False
+_unlock_work_pending = False                # a read just opened a vault that couldn't be opened before
+
+_keyring_lock = threading.Lock()
+_keyring_state = "unasked"                  # unasked | pending | answered | no_backend | error
+_keyring_candidate: bytes | None = None
+_keyring_thread: threading.Thread | None = None
+_keyring_done = threading.Event()
+_keyring_fails = 0
+_keyring_retry_at = 0.0
+_KEYRING_RETRY_MINUTES = (5, 15, 30, 60)    # after a failed ask; then every 60 minutes
+
+
+def _reset_vault_state() -> None:
+    """Forget the remembered key and every vault flag (tests, and nothing else)."""
+    global _vault_key, _vault_key_source, _vault_locked, _vault_unreadable, _unlock_work_pending
+    global _keyring_state, _keyring_candidate, _keyring_thread, _keyring_fails, _keyring_retry_at
+    global _auth_required_cache, _session_secret_cache
+    _vault_key = _vault_key_source = None
+    _vault_locked = _vault_unreadable = _unlock_work_pending = False
+    _keyring_state, _keyring_candidate, _keyring_thread = "unasked", None, None
+    _keyring_fails, _keyring_retry_at = 0, 0.0
+    _keyring_done.clear()
+    _auth_required_cache = _session_secret_cache = None
+
+
+def _dotfile_key() -> bytes | None:
+    key_file = DATA_DIR / ".vault_key"
     try:
-        import keyring
-        key = keyring.get_password("PawPoller", "vault_key")
-        if key:
-            return key.encode()
-        # Generate and store a new key
-        from cryptography.fernet import Fernet
+        return key_file.read_bytes().strip() or None
+    except OSError:
+        return None
+
+
+def _key_candidates():
+    """(source, key) pairs to try against the vault, cheapest first; the keyring only as already handed over."""
+    seen = set()
+    if _vault_key:
+        seen.add(_vault_key)
+        yield _vault_key_source or "operator", _vault_key
+    try:
+        op = _operator_vault_key()
+    except RuntimeError:
+        op = None                            # malformed: a write fails loudly (_choose_key_for_new_vault)
+    for source, key in (("operator", op), ("dotfile", _dotfile_key()),
+                        ("keyring", _keyring_candidate if _keyring_state == "answered" else None)):
+        if key and key not in seen:
+            seen.add(key)
+            yield source, key
+
+
+def _choose_key_for_new_vault() -> tuple[str, bytes]:
+    """The key a NEW vault is written with (no vault file exists now). Caller holds _settings_lock.
+
+    Reuses a key that already exists (operator key, then .vault_key, then the keyring's) and never overwrites
+    .vault_key: a backup carries the vault, not the key. A new key goes in the keyring only when the keyring has
+    answered on this run; otherwise in .vault_key (today's fallback when the keyring isn't there)."""
+    op = _operator_vault_key()              # raises on a malformed operator key: fail loud
+    if op:
+        return "operator", op
+    existing = _dotfile_key()
+    if existing:
+        return "dotfile", existing
+    from cryptography.fernet import Fernet
+    if _keyring_state == "answered":
+        if _keyring_candidate:
+            return "keyring", _keyring_candidate
         new_key = Fernet.generate_key()
-        keyring.set_password("PawPoller", "vault_key", new_key.decode())
-        return new_key
-    except Exception:
-        # Fallback: store key in a dotfile in DATA_DIR
-        key_file = DATA_DIR / ".vault_key"
-        if key_file.exists():
-            return key_file.read_bytes().strip()
-        from cryptography.fernet import Fernet
-        new_key = Fernet.generate_key()
-        key_file.write_bytes(new_key)
-        _secure_file_permissions(key_file)
-        return new_key
+        try:
+            import keyring
+            keyring.set_password("PawPoller", "vault_key", new_key.decode())
+            return "keyring", new_key
+        except Exception as e:  # noqa: BLE001 — fall back to the dotfile, as before
+            logger.warning("Couldn't store a new vault key in the keyring (%s); using a key file instead.",
+                           type(e).__name__)
+    new_key = Fernet.generate_key()
+    key_file = DATA_DIR / ".vault_key"
+    fd = os.open(str(key_file), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)   # never replaces one
+    with os.fdopen(fd, "wb") as fp:
+        fp.write(new_key)
+    _secure_file_permissions(key_file)
+    return "dotfile", new_key
+
+
+def _key_for_write() -> bytes:
+    """The key to encrypt the vault with: the one that opened it, else a new vault's. Caller holds _settings_lock
+    and has just read the vault (so the flags are current)."""
+    global _vault_key, _vault_key_source
+    if VAULT_PATH.exists() and (_vault_locked or _vault_unreadable):
+        raise VaultLocked(VAULT_LOCKED_MESSAGE)
+    if not _vault_key:
+        _vault_key_source, _vault_key = _choose_key_for_new_vault()
+    return _vault_key
+
+
+def _get_vault_key() -> bytes:
+    """The vault's key for code outside config (the sign-in helper's queue, the self-tests): the key that opened
+    the vault, or a new vault's key when there is none. Raises VaultLocked while the vault can't be opened."""
+    with _settings_lock:
+        _decrypt_vault()
+        key = _key_for_write()
+    _after_read()
+    return key
 
 
 def vault_key_source() -> str:
-    """Where the vault key comes from: 'operator' | 'keyring' | 'dotfile'.
+    """Where the vault key comes from: 'operator' | 'keyring' | 'dotfile'. Never asks the keyring.
 
-    Read-only — mirrors _get_vault_key()'s resolution order without creating
-    a key anywhere. Used by the vault status endpoint so the Settings page
-    can show which key store protects the credentials.
+    The source of the key that opened the vault when there is one; otherwise where a key would come from. Used by
+    the vault status endpoint and the uninstaller.
     """
+    if _vault_key_source:
+        return _vault_key_source
     try:
         if _operator_vault_key():
             return "operator"
     except RuntimeError:
-        # Malformed operator key — _get_vault_key would fail loudly; report
-        # the intent (operator) rather than silently claiming a fallback.
-        return "operator"
-    try:
-        import keyring
-        if keyring.get_password("PawPoller", "vault_key"):
-            return "keyring"
-        # keyring importable but no entry yet: _get_vault_key would create
-        # one there on first use.
-        return "keyring"
-    except Exception:
+        return "operator"                    # malformed: report the intent, not a fallback
+    if _dotfile_key():
         return "dotfile"
+    return "dotfile" if _keyring_state == "no_backend" else "keyring"
 
 
-# True while the vault file exists but the last read of it failed (wrong key, a
-# keyring that went away, a damaged file). Set only by _decrypt_vault.
-_vault_unreadable = False
+def vault_unavailable() -> bool:
+    """True while the vault exists but can't be opened (locked keyring, or unreadable), as of the last read."""
+    return _vault_locked or _vault_unreadable
+
+
+def vault_locked() -> bool:
+    """True while the vault exists and the keyring hasn't given a key that opens it yet (as of the last read)."""
+    return _vault_locked
+
+
+# ── The keyring worker ──────────────────────────────────────────────────────────────────────────────────────
+def start_keyring_ask() -> None:
+    """Ask the OS keyring for the vault key on a worker thread (never on a settings read). One ask at a time; none
+    once a key opens the vault or the keyring has answered. Returns at once; wait_for_vault() waits for it."""
+    global _keyring_state, _keyring_thread
+    with _keyring_lock:
+        if _vault_key or _keyring_state in ("answered", "no_backend"):
+            _keyring_done.set()
+            return
+        if _keyring_thread is not None and _keyring_thread.is_alive():
+            return                           # a hung ask stays the one ask: locked for the run until it answers
+        try:
+            import keyring as kr             # imported here, on the calling thread, never on the worker
+        except Exception:  # noqa: BLE001 — no keyring at all: "answered, nothing there"
+            _keyring_state = "no_backend"
+            _keyring_done.set()
+            return
+        _keyring_state = "pending"
+        _keyring_done.clear()
+        _keyring_thread = threading.Thread(target=_keyring_worker, args=(kr, _keyring_fails > 0),
+                                           name="vault-keyring", daemon=True)
+        _keyring_thread.start()
+
+
+def _keyring_worker(kr, re_resolve: bool) -> None:
+    global _keyring_state, _keyring_candidate, _keyring_fails, _keyring_retry_at
+    import time as _t
+    e = None
+    try:
+        init = getattr(getattr(kr, "core", None), "init_backend", None)
+        if re_resolve and init:
+            init()                           # a backend that wasn't up at sign-in gets another chance
+        got = kr.get_password("PawPoller", "vault_key")
+        state, cand = "answered", (got.encode() if got else None)
+    except Exception as exc:  # noqa: BLE001
+        e = exc
+        no_backend = getattr(getattr(kr, "errors", None), "NoKeyringError", None)
+        state = "no_backend" if (no_backend and isinstance(exc, no_backend)) else "error"
+        cand = None
+    with _keyring_lock:
+        _keyring_state, _keyring_candidate = state, cand
+        if state == "error":
+            _keyring_fails += 1
+            wait = _KEYRING_RETRY_MINUTES[min(_keyring_fails, 4) - 1]
+            _keyring_retry_at = _t.monotonic() + 60 * wait
+            logger.warning("The keyring didn't give PawPoller's vault key (%s): saved logins wait. "
+                           "Asking again in %d minutes.", type(e).__name__, wait)
+        else:
+            _keyring_fails = 0
+    _keyring_done.set()
+
+
+def wait_for_vault(timeout: float) -> bool:
+    """Wait up to *timeout* seconds for a keyring ask in progress, then read the settings so the state is current.
+    True when the vault can be opened (or there isn't one)."""
+    if _keyring_state == "pending":
+        _keyring_done.wait(timeout)
+    get_settings()
+    return not vault_unavailable()
+
+
+def ask_keyring_now(timeout: float = 15.0) -> bool:
+    """A bounded, synchronous ask for processes with no worker of their own (the server, --reset-password, console
+    tools). True when the vault can be opened (or there isn't one)."""
+    get_settings()
+    if not vault_unavailable() and _vault_key:
+        return True
+    start_keyring_ask()
+    return wait_for_vault(timeout)
+
+
+def _after_read() -> None:
+    """Run after a settings read, outside _settings_lock: the work a first unlock owes (migrations that waited, the
+    log scrubber's secret list) and a keyring retry when one is due. Never raises."""
+    global _unlock_work_pending
+    if _unlock_work_pending:
+        with _keyring_lock:
+            run, _unlock_work_pending = _unlock_work_pending, False
+        if run:
+            for step in (refresh_log_secrets, ensure_vault, migrate_dashboard_auth, migrate_sofurry_credentials,
+                         migrate_browser_login_usernames, migrate_meta_user_ids):
+                try:
+                    step()
+                except Exception as e:  # noqa: BLE001 — never fatal
+                    logger.warning("After the vault opened, %s failed: %s", step.__name__, type(e).__name__)
+    if _vault_locked and _keyring_state == "error":
+        import time as _t
+        if _t.monotonic() >= _keyring_retry_at:
+            start_keyring_ask()
 
 
 def _set_aside_unreadable_vault() -> None:
@@ -274,12 +462,16 @@ def _set_aside_unreadable_vault() -> None:
 def _encrypt_vault(creds: dict) -> None:
     """Encrypt credential fields to settings.vault.json.
 
-    NOTE: Callers must hold _settings_lock before calling this function.
+    NOTE: Callers must hold _settings_lock and have read the vault in the same locked section.
+    Raises VaultLocked while the keyring is locked. An unreadable vault is set aside FIRST, then a key is chosen
+    for the new one (BGSTART: never a new key while a vault exists).
     """
     from cryptography.fernet import Fernet
     import tempfile
-    key = _get_vault_key()
+    if VAULT_PATH.exists() and _vault_locked:
+        raise VaultLocked(VAULT_LOCKED_MESSAGE)
     _set_aside_unreadable_vault()
+    key = _key_for_write()
     f = Fernet(key)
     payload = json.dumps(creds).encode("utf-8")
     encrypted = f.encrypt(payload)
@@ -299,28 +491,67 @@ def _encrypt_vault(creds: dict) -> None:
         raise
 
 
+def _set_vault_state(locked: bool, unreadable: bool, why: str = "") -> None:
+    """Change the flags; log once per change, not on every read (N8). Caller holds _settings_lock."""
+    global _vault_locked, _vault_unreadable, _unlock_work_pending, _cred_generation
+    global _auth_required_cache, _session_secret_cache
+    was_unavailable = _vault_locked or _vault_unreadable
+    if (locked, unreadable) == (_vault_locked, _vault_unreadable):
+        return
+    _vault_locked, _vault_unreadable = locked, unreadable
+    _auth_required_cache = None              # decided again from the next read
+    if locked:
+        logger.debug("The credential vault is locked until the keyring gives its key.")   # the worker logs failures
+    elif unreadable:
+        logger.error("Failed to decrypt vault: %s", why or "no key on this computer opens it")
+    elif was_unavailable:
+        logger.info("The credential vault is open again.")
+        _cred_generation += 1                # posters built with no logins are rebuilt
+        _session_secret_cache = None
+        _unlock_work_pending = True
+
+
 def _decrypt_vault() -> dict:
-    """Decrypt credential fields from settings.vault.json.
+    """Decrypt credential fields from settings.vault.json: the only place the vault state changes.
 
     NOTE: Callers must hold _settings_lock before calling this function.
     """
-    global _vault_unreadable
+    global _vault_key, _vault_key_source
     if not VAULT_PATH.exists():
-        _vault_unreadable = False
+        _set_vault_state(False, False)
         return {}
     try:
         from cryptography.fernet import Fernet
         vault = json.loads(VAULT_PATH.read_text(encoding="utf-8"))
-        key = _get_vault_key()
-        f = Fernet(key)
-        decrypted = f.decrypt(vault["encrypted"].encode("ascii"))
-        out = json.loads(decrypted)
-    except Exception as e:
-        _vault_unreadable = True
-        logger.error("Failed to decrypt vault: %s", e)
+        token = vault["encrypted"].encode("ascii")
+    except Exception as e:  # noqa: BLE001 — a damaged file
+        _set_vault_state(False, True, type(e).__name__)
         return {}
-    _vault_unreadable = False
-    return out
+    for source, key in _key_candidates():
+        try:
+            out = json.loads(Fernet(key).decrypt(token))
+        except Exception:  # noqa: BLE001 — not this key
+            continue
+        if key != _vault_key and source == "dotfile" and _operator_vault_key_quiet():
+            logger.warning("PAWPOLLER_VAULT_KEY is set, but the vault opened with the .vault_key file instead.")
+        _vault_key, _vault_key_source = key, source
+        _set_vault_state(False, False)
+        return out
+    _vault_key = None
+    if _keyring_state in ("answered", "no_backend") or _operator_vault_key_quiet():
+        # Nothing on this computer opens it: today's unreadable path. An operator-supplied key (a server) is the
+        # key by choice; the keyring is never waited for there.
+        _set_vault_state(False, True)
+    else:
+        _set_vault_state(True, False)        # the keyring hasn't answered: locked, never set aside
+    return {}
+
+
+def _operator_vault_key_quiet() -> bytes | None:
+    try:
+        return _operator_vault_key()
+    except RuntimeError:
+        return None
 
 
 # ── Settings.json helpers ─────────────────────────────────────
@@ -347,11 +578,17 @@ def _load_settings() -> dict:
 
     NOTE: Callers must hold _settings_lock before calling this function.
     """
+    return _load_settings_state()[0]
+
+
+def _load_settings_state() -> tuple[dict, bool]:
+    """_load_settings() plus whether the vault was unavailable on THIS read (BGSTART: a decision about sign-in or
+    a write uses the state of its own read, never a second look). Caller holds _settings_lock."""
     if SETTINGS_PATH.exists():
         try:
             settings = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
-            return {}  # Corrupt file -- treat as empty and let next save fix it
+            settings = {}  # Corrupt file -- treat as empty and let next save fix it; the vault's logins still merge
     else:
         settings = {}
     # The vault is ALWAYS ON (2.101.0) — merge unconditionally. Cheap when
@@ -361,7 +598,7 @@ def _load_settings() -> dict:
     vault_creds = _decrypt_vault()
     if vault_creds:
         settings.update(vault_creds)
-    return settings
+    return settings, vault_unavailable()
 
 
 _cred_generation = 0
@@ -466,7 +703,6 @@ def save_settings(data: dict) -> None:
     in.  os.replace() is atomic on the same filesystem, so a crash mid-write
     cannot leave a truncated/corrupt settings.json.
     """
-    import tempfile
     with _settings_lock:
         current = _load_settings()
         _before = dict(current)               # snapshot for credential-age stamping
@@ -490,35 +726,9 @@ def save_settings(data: dict) -> None:
                 _stamps[_p] = _now
             current["credential_set_at"] = _stamps
 
-        # Split credentials into vault vs plaintext. is_credential_key()
-        # also catches account-namespaced secrets (acct_<id>_<field>), so
-        # extra accounts are encrypted like the default. The vault is
-        # rewritten even when empty — otherwise deleting the last secret
-        # would leave a stale vault that resurrects it on the next load.
-        vault_creds = {k: v for k, v in current.items()
-                       if is_credential_key(k) and v}
-        _encrypt_vault(vault_creds)
-        plaintext = {k: v for k, v in current.items()
-                     if not is_credential_key(k)}
-        # Stamp the mode so a DOWNGRADED build (pre-always-on) still merges
-        # the vault instead of silently seeing zero credentials.
-        plaintext["credential_mode"] = "local"
-
-        # Write to a temp file in the same directory, then atomically replace.
-        # Same-directory ensures same filesystem so os.replace() is atomic.
-        fd, tmp_path = tempfile.mkstemp(dir=SETTINGS_PATH.parent, suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(plaintext, f, indent=2)
-            os.replace(tmp_path, SETTINGS_PATH)
-            _secure_file_permissions(SETTINGS_PATH)
-        except BaseException:
-            # Clean up temp file on any failure (including KeyboardInterrupt)
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-            raise
+        # Split credentials into vault vs plaintext (is_credential_key() also catches account-namespaced secrets,
+        # so extra accounts are encrypted like the default) and write both atomically.
+        _write_all_locked(current, data)
 
     # Keep the log scrubber's secret list current (2.193.2). PUSHED from here
     # rather than pulled from inside the logging path on purpose: a filter that
@@ -564,7 +774,7 @@ def delete_settings_keys(keys: list[str]) -> None:
         current = _load_settings()
         for key in keys:
             current.pop(key, None)
-        _write_all_locked(current)
+        _write_all_locked(current, keys)
 
     _schedule_auto_sync_push()
 
@@ -580,21 +790,27 @@ def replace_settings(full: dict) -> None:
     full = dict(full)
     _round_intervals(full, list(full))    # a move-in can carry any interval (spec 039)
     with _settings_lock:
-        _write_all_locked(full)
+        _load_settings()               # the vault state of this write, not of some earlier read
+        _write_all_locked(full, full)
         _cred_generation += 1          # posters built on the old logins rebuild (no restart off a container)
     _push_log_secrets(full)
 
 
-def _write_all_locked(current: dict) -> None:
-    """Split *current* into vault vs plaintext and write both atomically. Caller holds _settings_lock.
+def _write_all_locked(current: dict, touched) -> None:
+    """Split *current* into vault vs plaintext and write both atomically. Caller holds _settings_lock and has read
+    the settings in the same locked section; *touched* are the keys this write was asked to change.
 
-    Unconditional vault rewrite: deleting the LAST credential must clear the vault too, or the
-    stale ciphertext resurrects it on the next load.
+    Unconditional vault rewrite while the vault is open: deleting the LAST credential must clear the vault too, or
+    the stale ciphertext resurrects it on the next load. While it can't be opened (BGSTART), a write that touches
+    no credential leaves the vault alone, and one that does raises VaultLocked (locked) or sets the vault aside
+    (unreadable, 4.44.2). By key, not by value: clearing a login is a credential write too.
     """
     import tempfile
-    vault_creds = {k: v for k, v in current.items()
-                   if is_credential_key(k) and v}
-    _encrypt_vault(vault_creds)
+    cred_touched = any(is_credential_key(k) for k in touched)
+    if cred_touched or not (VAULT_PATH.exists() and vault_unavailable()):
+        vault_creds = {k: v for k, v in current.items()
+                       if is_credential_key(k) and v}
+        _encrypt_vault(vault_creds)
     plaintext = {k: v for k, v in current.items()
                  if not is_credential_key(k)}
     plaintext["credential_mode"] = "local"
@@ -631,7 +847,17 @@ def get_settings() -> dict:
     _load_settings() so callers have a clean API and internal helpers can
     evolve independently.  Thread-safe: acquires _settings_lock."""
     with _settings_lock:
-        return _load_settings()
+        settings = _load_settings()
+    _after_read()
+    return settings
+
+
+def _get_settings_state() -> tuple[dict, bool]:
+    """get_settings() plus whether the vault was unavailable on that same read (BGSTART)."""
+    with _settings_lock:
+        got = _load_settings_state()
+    _after_read()
+    return got
 
 
 # ── Credentials (cascading: settings.json > .env > empty) ────
@@ -796,6 +1022,8 @@ SYNC_EXCLUDE = frozenset({
     "minimize_to_tray",
     # Desktop-only — never leak to the server settings dump
     "run_on_startup",
+    # BGSTART (096): when THIS computer was asked the background question. Another computer still asks its own.
+    "bgstart_asked",
     # Setup mode is decided per-device (server is always "server"; desktop
     # is "standalone" or "paired_desktop"). Syncing it would let one side
     # overwrite the other's mode, which is exactly what we don't want.
@@ -1208,7 +1436,7 @@ def get_polling_owner(runtime: str) -> str:
     """
     if runtime == "server":
         return "local"  # this process *is* the server, it polls
-    settings = get_settings()
+    settings, unavailable = _get_settings_state()
     mode = settings.get("setup_mode")
     if mode in (SETUP_MODE_PAIRED, SETUP_MODE_CONNECTED):
         return "server"
@@ -1218,7 +1446,11 @@ def get_polling_owner(runtime: str) -> str:
         # Defensive: a desktop install shouldn't have mode=server, but if
         # it somehow does we don't want it polling and racing the real one.
         return "server"
-    # No mode set — fall back to the implicit pairing signal.
+    # No mode set — fall back to the implicit pairing signal. The API key is in the vault: while it can't be opened
+    # the answer is unknown, so this copy doesn't poll (BGSTART: an older paired desktop must not poll beside its
+    # server; main.py starts the pollers once the vault opens and the answer is "local").
+    if unavailable:
+        return "server"
     if settings.get("posting_server_url") and settings.get("posting_server_api_key"):
         return "server"
     return "local"
@@ -1264,10 +1496,14 @@ def ensure_vault() -> int:
     on files that predate the vault so downgraded builds keep working.
     Idempotent; costs one raw file read when there is nothing to do.
 
-    Returns the number of fields migrated (0 when already clean).
+    Returns the number of fields migrated (0 when already clean). Waits (returns 0) while the vault can't be
+    opened: the first read that opens it runs this again (_after_read).
     """
     _drop_self_test_leftovers()
     with _settings_lock:
+        _decrypt_vault()
+        if vault_unavailable():
+            return 0
         raw = {}
         if SETTINGS_PATH.exists():
             try:
@@ -1278,7 +1514,10 @@ def ensure_vault() -> int:
         stamped = raw.get("credential_mode") == "local"
     if plaintext_secrets or not stamped:
         # Outside the lock: migrate_to_local_vault() takes _settings_lock itself.
-        return migrate_to_local_vault()
+        try:
+            return migrate_to_local_vault()
+        except VaultLocked:
+            return 0                     # locked in between: the unlock runs it again
     return 0
 
 
@@ -1339,10 +1578,14 @@ def migrate_to_cloud() -> int:
     decrypt): ``python -c "import config; config.migrate_to_cloud()"``.
     Note the app will re-encrypt everything via ensure_vault() on next start.
 
-    Returns count of fields migrated.
+    Returns count of fields migrated. Refuses (VaultLocked) while the vault can't be opened (BGSTART): its delete
+    below would otherwise remove the only copy of logins it never read.
     """
+    ask_keyring_now()
     with _settings_lock:
         creds = _decrypt_vault()
+        if vault_unavailable():
+            raise VaultLocked("The credential vault can't be opened on this computer, so nothing was changed.")
         settings = _load_settings()
         if creds:
             settings.update(creds)
@@ -1363,7 +1606,7 @@ def migrate_to_cloud() -> int:
         # Remove vault file — but never one we couldn't read: that would destroy the
         # only copy of the logins this break-glass exists to rescue (4.44.2). Inside the
         # lock (4.45.2), so no other save can change the answer in between.
-        if VAULT_PATH.exists() and not _vault_unreadable:
+        if VAULT_PATH.exists() and not vault_unavailable():
             VAULT_PATH.unlink()
     return len(creds) if creds else 0
 
@@ -1426,7 +1669,7 @@ def merge_synced_settings(incoming: dict, client_timestamp: float | None = None)
 
 
 # ── App metadata ──
-APP_VERSION = "4.92.5"
+APP_VERSION = "4.93.0"
 # Shown after the version wherever people read it ("4.76.0 Beta"): screens, installer, release title,
 # site, Discord. Never part of APP_VERSION: the updater compares plain numbers, and GitHub's
 # releases/latest skips anything marked pre-release. "" at 5.0, the launch (release conventions, 4.76.0).
@@ -1541,6 +1784,7 @@ def verify_password(password: str, hashed: str) -> bool:
 
 
 _session_secret_cache: str | None = None
+_THROWAWAY_SESSION_SECRET = secrets.token_hex(32)
 
 
 def get_or_create_session_secret() -> str:
@@ -1554,7 +1798,11 @@ def get_or_create_session_secret() -> str:
     global _session_secret_cache
     if _session_secret_cache is not None:
         return _session_secret_cache
-    settings = get_settings()
+    settings, unavailable = _get_settings_state()
+    if unavailable:
+        # BGSTART: the real secret is in the vault. A throwaway for this process, never saved or cached: saving one
+        # now would replace the real secret, or fail.
+        return _THROWAWAY_SESSION_SECRET
     secret = settings.get("auth_session_secret")
     if not secret:
         secret = secrets.token_hex(32)
@@ -1669,7 +1917,9 @@ def is_dashboard_auth_required() -> bool:
     global _auth_required_cache
     if _auth_required_cache is not None:
         return _auth_required_cache
-    settings = get_settings()
+    settings, unavailable = _get_settings_state()
+    if unavailable:
+        return True    # BGSTART: the password hash is in the vault; "no hash" here means locked, not "no account"
     if settings.get("auth_password_hash"):
         _auth_required_cache = True
         return True
@@ -1716,9 +1966,12 @@ def migrate_dashboard_auth() -> None:
     """Hash legacy plaintext dashboard_password to bcrypt if not already migrated.
 
     Called on startup from both server.py (headless) and dashboard.py (desktop).
-    Safe to call multiple times — no-ops if already migrated or no auth configured.
+    Safe to call multiple times — no-ops if already migrated or no auth configured. Waits while the vault can't
+    be opened (the first read that opens it runs this again).
     """
-    settings = get_settings()
+    settings, unavailable = _get_settings_state()
+    if unavailable:
+        return
     if settings.get("auth_password_hash"):
         # Already migrated. _seed_settings_from_env can re-write the legacy
         # plaintext keys back into settings.json on every restart from the
@@ -1780,9 +2033,11 @@ def migrate_meta_user_ids() -> int:
     poll. Per-account copies (``acct_3_ig_user_id``) too. Never invents an id.
 
     Called on startup from server.py (headless) and dashboard.py (desktop).
-    Idempotent — a numeric id, or an empty field, is left alone.
+    Idempotent — a numeric id, or an empty field, is left alone. Waits while the vault can't be opened.
     """
-    settings = get_settings()
+    settings, unavailable = _get_settings_state()
+    if unavailable:
+        return 0
     fixed = {}
     for key, value in settings.items():
         if not value:
@@ -1824,9 +2079,11 @@ def migrate_browser_login_usernames() -> int:
     it holds nothing secret and a later downgrade should not lose it.
 
     Called on startup from both server.py (headless) and dashboard.py (desktop).
-    Safe to call repeatedly — no-ops once every value has a home.
+    Safe to call repeatedly — no-ops once every value has a home. Waits while the vault can't be opened.
     """
-    settings = get_settings()
+    settings, unavailable = _get_settings_state()
+    if unavailable:
+        return 0
     moved = {}
     for key, value in settings.items():
         if not value:
@@ -1864,9 +2121,11 @@ def migrate_sofurry_credentials() -> None:
     that it might be needed, because it cannot be.
 
     Called on startup from both server.py (headless) and dashboard.py (desktop).
-    Safe to call repeatedly — no-ops once the keys are gone.
+    Safe to call repeatedly — no-ops once the keys are gone. Waits while the vault can't be opened.
     """
-    settings = get_settings()
+    settings, unavailable = _get_settings_state()
+    if unavailable:
+        return
     stale = [k for k in settings
              if any(k == base or k.endswith("_" + base) for base in _SF_LEGACY_CRED_KEYS)]
     if not stale:
@@ -1879,24 +2138,26 @@ def migrate_sofurry_credentials() -> None:
     )
 
 
-# ── Run-on-startup ────────────────────────────────────────────
-# Per-OS implementation behind a single get/set pair:
+# ── Run-on-startup (the sign-in entry) ────────────────────────
+# Per-OS implementation behind one get/set pair:
 #
-#   Windows: HKCU\Software\Microsoft\Windows\CurrentVersion\Run value.
-#            Per-user, no admin needed.
-#   Linux:   ~/.config/autostart/PawPoller.desktop (XDG autostart spec).
-#            Per-user, no root needed. Honoured by GNOME, KDE, XFCE,
-#            Cinnamon, MATE, LXQt — every major desktop environment.
-#   macOS:   Not implemented yet — would use a launch agent plist at
-#            ~/Library/LaunchAgents/com.knaughtykat.pawpoller.plist.
+#   Windows: HKCU\Software\Microsoft\Windows\CurrentVersion\Run value. Per-user, no admin needed. The system's own
+#            switch (Task Manager → Startup apps) lives in Explorer\StartupApproved\Run under the same name.
+#   Linux:   ~/.config/autostart/PawPoller.desktop (XDG autostart). Per-user. Honoured by GNOME, KDE, XFCE,
+#            Cinnamon, MATE, LXQt.
+#   macOS:   not implemented.
 #
-# The value/exec string differs by mode:
-#   Frozen:  the executable path directly (e.g. "C:\...\PawPoller.exe"
-#            on Windows, or the AppImage path on Linux)
-#   Dev:     python interpreter + main.py path
+# BGSTART (spec 096, research R5/R6/R10): the entry runs this copy's program with `--signin-start`, so a start at
+# sign-in opens to the tray (bgstart.py). It is written only by a packaged build on its normal data folder (never a
+# source checkout or a copy pointed at another data folder), never for a program in a temporary folder or an
+# AppImage's mount, and never from a path that can't be quoted safely. Turning it OFF always works.
 
 _STARTUP_REG_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+_STARTUP_APPROVED_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 _STARTUP_REG_NAME = "PawPoller"  # Windows registry value name
+from bgstart import SIGNIN_ARG  # noqa: E402  one definition (bgstart imports nothing from config at module level)
+STARTUP_WRITE_FAILED = ("PawPoller couldn't set itself to open when you sign in on this computer. "
+                        "You can still open it yourself from the Start menu or your apps list.")
 
 
 def _linux_autostart_path() -> Path:
@@ -1909,102 +2170,277 @@ def _linux_autostart_path() -> Path:
     return base / "autostart" / "PawPoller.desktop"
 
 
-def _exec_command_for_autostart() -> str:
-    """Build the Exec= / registry value pointing at this PawPoller install.
+def appimage_path() -> str | None:
+    """The AppImage file this copy runs from, or None.
 
-    Same logic for both OSes — only the quoting style differs and the
-    callers handle that.
-    """
-    if getattr(sys, "frozen", False):
-        # Frozen: sys.executable is the bundled binary (PawPoller.exe or
-        # the Linux PyInstaller binary inside the AppImage)
-        return sys.executable
-    # Dev mode: invoke the interpreter against main.py
-    script = str(Path(__file__).resolve().parent / "main.py")
-    return f'"{sys.executable}" "{script}"'
+    $APPIMAGE counts only when it names an existing file AND sys.executable is under $APPDIR (the AppImage runtime
+    sets both). $APPIMAGE alone can be inherited from another AppImage app that started this one, and the updater,
+    the uninstaller and the sign-in entry must never act on someone else's file (R5, R10)."""
+    img = os.environ.get("APPIMAGE", "").strip()
+    appdir = os.environ.get("APPDIR", "").strip()
+    if not img or not appdir or not os.path.isfile(img):
+        return None
+    try:
+        if Path(appdir).resolve() in Path(sys.executable).resolve().parents:
+            return img
+    except (OSError, ValueError, RuntimeError):
+        pass
+    return None
 
 
-def get_run_on_startup() -> bool:
-    """Check whether the app is registered to start on user login.
-
-    Returns True iff the per-OS registration exists. Path/exec validity
-    is NOT checked — a stale registration still returns True so the UI
-    can show the toggle state honestly.
-    """
-    if sys.platform == "win32":
-        try:
-            import winreg
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _STARTUP_REG_KEY, 0, winreg.KEY_READ) as key:
-                winreg.QueryValueEx(key, _STARTUP_REG_NAME)  # Throws if not found
-                return True
-        except FileNotFoundError:
-            return False
-        except OSError:
-            return False
+def _startup_program() -> str | None:
+    if not getattr(sys, "frozen", False):
+        return None
     if sys.platform.startswith("linux"):
-        return _linux_autostart_path().exists()
-    # macOS and others: not implemented
+        return appimage_path() or sys.executable
+    return sys.executable
+
+
+def _in_temp_folder(path: str) -> bool:
+    import tempfile
+    if "/.mount_" in path.replace("\\", "/").lower():
+        return True                          # an AppImage's mount: gone after the app exits
+    # realpath on both sides: a short-form TEMP (C:\Users\LONGNA~1\...) must still match the long-form exe path
+    norm = os.path.realpath(path).replace("\\", "/").lower()
+    roots = {tempfile.gettempdir()}
+    roots.update(os.environ.get(v, "") for v in ("TEMP", "TMP"))
+    if sys.platform != "win32":
+        roots.update({"/tmp", "/var/tmp"})
+    for root in filter(None, roots):
+        r = os.path.realpath(root).replace("\\", "/").rstrip("/").lower()
+        if r and (norm == r or norm.startswith(r + "/")):
+            return True
     return False
 
 
-def set_run_on_startup(enabled: bool) -> None:
-    """Add or remove the app from per-user startup.
+def _quote_exec_arg(path: str) -> str:
+    """A desktop-entry Exec= program in double quotes: `"`, backquote, `$` and `\\` backslash-escaped, then every
+    `\\` doubled again for the file's string escaping, and `%` doubled (field codes)."""
+    q = path.replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$")
+    return '"' + q.replace("\\", "\\\\").replace("%", "%%") + '"'
 
-    Windows: writes/deletes the HKCU Run registry value.
-    Linux: writes/removes the XDG autostart .desktop file.
-    Other platforms: logs a warning and returns.
-    """
+
+def _startup_command(signin: bool = True) -> tuple[str | None, str]:
+    """(the entry's value, "") or (None, why it can't be written). Turning the entry on uses this; off never does."""
+    if not getattr(sys, "frozen", False):
+        return None, "a source checkout"
+    if os.environ.get("PAWPOLLER_APPDATA_DIR", "").strip():
+        return None, "a copy pointed at another data folder"
+    prog = _startup_program()
+    if not prog:
+        return None, "no program path"
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in prog):
+        return None, "a control character or line break in the program path"
+    try:
+        prog.encode("utf-8")
+    except UnicodeEncodeError:
+        return None, "a program path that isn't valid text"
+    if _in_temp_folder(prog):
+        return None, "a program in a temporary folder"
+    arg = f" {SIGNIN_ARG}" if signin else ""
+    if sys.platform == "win32":
+        if "%" in prog or '"' in prog:
+            return None, "a % or quote in the program path"
+        return f'"{prog}"{arg}', ""
+    if sys.platform.startswith("linux"):
+        return _quote_exec_arg(prog) + arg, ""
+    return None, "this system"
+
+
+def startup_command() -> str | None:
+    """The background sign-in entry's value, or None when this copy may not write one."""
+    return _startup_command(True)[0]
+
+
+def _unescape_desktop_string(v: str) -> str:
+    out, i = [], 0
+    while i < len(v):
+        ch = v[i]
+        if ch == "\\" and i + 1 < len(v):
+            nxt = v[i + 1]
+            out.append({"s": " ", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}.get(nxt, "\\" + nxt))
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _split_command(value: str, desktop: bool) -> tuple[str, list[str], bool]:
+    """(program, args, unquoted-with-a-space) from a stored entry. Desktop-entry rules when *desktop*."""
+    v = _unescape_desktop_string(value) if desktop else value
+    v = v.strip()
+    if v.startswith('"'):
+        prog, i = [], 1
+        while i < len(v) and v[i] != '"':
+            if desktop and v[i] == "\\" and i + 1 < len(v) and v[i + 1] in '"`$\\':
+                prog.append(v[i + 1])
+                i += 2
+                continue
+            prog.append(v[i])
+            i += 1
+        program, rest, spaced = "".join(prog), v[i + 1:], False
+    else:
+        # Unquoted: everything before the first " --" is the program (an old value may be a bare path with spaces).
+        cut = v.find(" --")
+        program = v if cut < 0 else v[:cut]
+        rest = "" if cut < 0 else v[cut:]
+        spaced = " " in program.strip()
+        if desktop:
+            program = program.split(" ")[0]
+    if desktop:
+        program = program.replace("%%", "%")
+    return program.strip(), rest.split(), spaced
+
+
+def _read_entry() -> dict | None:
+    """The stored entry: {"program", "args", "spaced", "disabled"}, or None when there is none."""
+    if sys.platform == "win32":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _STARTUP_REG_KEY, 0, winreg.KEY_READ) as key:
+                value, _kind = winreg.QueryValueEx(key, _STARTUP_REG_NAME)
+        except OSError:
+            return None
+        disabled = False
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _STARTUP_APPROVED_KEY, 0, winreg.KEY_READ) as key:
+                flag, _kind = winreg.QueryValueEx(key, _STARTUP_REG_NAME)
+            disabled = bool(flag) and bool(bytes(flag)[0] & 1)
+        except (OSError, TypeError, ValueError):
+            pass
+        program, args, spaced = _split_command(str(value), desktop=False)
+        return {"program": program, "args": args, "spaced": spaced, "disabled": disabled}
+    if sys.platform.startswith("linux"):
+        try:
+            text = _linux_autostart_path().read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        except (OSError, UnicodeDecodeError):
+            return {"program": "", "args": [], "spaced": False, "disabled": False}
+        fields = {}
+        for line in text.splitlines():
+            k, sep, v = line.partition("=")
+            if sep and k.strip() not in fields:
+                fields[k.strip()] = v.strip()
+        disabled = (fields.get("Hidden", "").lower() == "true"
+                    or fields.get("X-GNOME-Autostart-enabled", "").lower() == "false")
+        program, args, spaced = _split_command(fields.get("Exec", ""), desktop=True)
+        return {"program": program, "args": args, "spaced": spaced, "disabled": disabled}
+    return None
+
+
+def startup_entry_state() -> str:
+    """"off" | "background" | "window" | "broken" (R6). The system's own off switch wins over broken."""
+    e = _read_entry()
+    if e is None or e["disabled"]:
+        return "off"
+    prog = e["program"]
+    if (not prog or e["spaced"] or "/.mount_" in prog.replace("\\", "/")
+            or not os.path.isfile(prog)):
+        return "broken"
+    return "background" if SIGNIN_ARG in e["args"] else "window"
+
+
+def get_run_on_startup() -> bool:
+    """True when a working sign-in entry exists (a stale one reads as off, so the switch shows the truth)."""
+    return startup_entry_state() in ("background", "window")
+
+
+def _write_entry(value: str) -> None:
+    if sys.platform == "win32":
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _STARTUP_REG_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.SetValueEx(key, _STARTUP_REG_NAME, 0, winreg.REG_SZ, value)
+        _delete_approved_flag()              # turning it on here also turns the system's switch back on
+        return
+    path = _linux_autostart_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = ("[Desktop Entry]\n"
+               "Type=Application\n"
+               "Name=PawPoller\n"
+               "Comment=Multi-platform story publishing + analytics\n"
+               f"Exec={value}\n"
+               "Terminal=false\n"
+               "X-GNOME-Autostart-enabled=true\n")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _delete_approved_flag() -> None:
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _STARTUP_APPROVED_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, _STARTUP_REG_NAME)
+    except FileNotFoundError:
+        pass
+
+
+def _remove_entry() -> None:
     if sys.platform == "win32":
         import winreg
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _STARTUP_REG_KEY, 0, winreg.KEY_SET_VALUE) as key:
-                if enabled:
-                    exe_path = _exec_command_for_autostart()
-                    winreg.SetValueEx(key, _STARTUP_REG_NAME, 0, winreg.REG_SZ, exe_path)
-                    logger.info("Added to Windows startup: %s", exe_path)
-                else:
-                    try:
-                        winreg.DeleteValue(key, _STARTUP_REG_NAME)
-                        logger.info("Removed from Windows startup")
-                    except FileNotFoundError:
-                        pass  # Already absent
-        except OSError as e:
-            logger.error("Failed to modify startup registry: %s", e)
+                winreg.DeleteValue(key, _STARTUP_REG_NAME)
+        except FileNotFoundError:
+            pass
+        _delete_approved_flag()
         return
+    try:
+        _linux_autostart_path().unlink()
+    except FileNotFoundError:
+        pass
 
-    if sys.platform.startswith("linux"):
-        desktop_path = _linux_autostart_path()
+
+def set_run_on_startup(enabled: bool) -> bool:
+    """Turn the sign-in entry on (a background start) or off. True when the entry then reads back as asked.
+
+    Turning on is refused (False, nothing written) where _startup_command() says no. Turning off always tries.
+    Logs the outcome, never the path (it carries the home folder)."""
+    if not (sys.platform == "win32" or sys.platform.startswith("linux")):
+        logger.warning("Open-at-sign-in isn't supported on this system (%s)", sys.platform)
+        return False
+    try:
         if enabled:
-            exec_cmd = _exec_command_for_autostart()
-            desktop_path.parent.mkdir(parents=True, exist_ok=True)
-            # Standard XDG autostart .desktop format. X-GNOME-Autostart-enabled
-            # is honoured by GNOME but harmless elsewhere; OnlyShowIn omitted
-            # so every DE picks it up.
-            content = (
-                "[Desktop Entry]\n"
-                "Type=Application\n"
-                "Name=PawPoller\n"
-                "Comment=Multi-platform story publishing + analytics\n"
-                f"Exec={exec_cmd}\n"
-                "Terminal=false\n"
-                "X-GNOME-Autostart-enabled=true\n"
-            )
-            try:
-                desktop_path.write_text(content, encoding="utf-8")
-                logger.info("Added to Linux autostart: %s", desktop_path)
-            except OSError as e:
-                logger.error("Failed to write Linux autostart file %s: %s", desktop_path, e)
+            value, why = _startup_command(True)
+            if value is None:
+                logger.warning("Open-at-sign-in not turned on: %s.", why)
+                return False
+            _write_entry(value)
         else:
-            try:
-                desktop_path.unlink()
-                logger.info("Removed from Linux autostart: %s", desktop_path)
-            except FileNotFoundError:
-                pass  # Already absent
-            except OSError as e:
-                logger.error("Failed to remove Linux autostart file %s: %s", desktop_path, e)
-        return
+            _remove_entry()
+    except OSError as e:
+        logger.error("Couldn't change the open-at-sign-in entry (%s).", type(e).__name__)
+        return False
+    ok = startup_entry_state() == ("background" if enabled else "off")
+    if ok:
+        logger.info("Open-at-sign-in turned %s.", "on (in the background)" if enabled else "off")
+    else:
+        logger.error("The open-at-sign-in entry didn't read back as %s.", "on" if enabled else "off")
+    return ok
 
-    logger.warning("set_run_on_startup is not supported on this platform (%s)", sys.platform)
+
+def repair_startup_entry() -> str:
+    """A broken entry (missing program, an AppImage mount, an unquoted spaced path) rewritten as the SAME kind it
+    was, pointed at this copy and quoted, or removed when this copy can't write one (R6, FR-SEC-001). A working or
+    switched-off entry is never touched. Returns what was done: "" | "repaired" | "removed". Callers run it only
+    after the running-copy lock is won, on a packaged build on its normal data folder."""
+    if startup_entry_state() != "broken":
+        return ""
+    e = _read_entry() or {"args": []}
+    value, why = _startup_command(SIGNIN_ARG in e["args"])
+    try:
+        if value is None:
+            _remove_entry()
+            logger.warning("Removed an open-at-sign-in entry that couldn't work (%s).", why)
+            return "removed"
+        _write_entry(value)
+    except OSError as err:
+        logger.error("Couldn't repair the open-at-sign-in entry (%s).", type(err).__name__)
+        return ""
+    logger.info("Repaired an open-at-sign-in entry that couldn't work.")
+    return "repaired"
 
 
 # XPLEVELS (4.84.0, spec 050): what each action earns, the daily caps, and the level curve

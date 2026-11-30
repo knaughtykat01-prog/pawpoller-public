@@ -210,7 +210,7 @@ class TestRetry:
         calls, _ = replies
         row = self._failed(conn, "timeout")
         cq.mark(conn, row["id"], "failed", now="t", next_try_at="2000-01-01 00:00:00")
-        assert asyncio.run(pc.run_due({})) == 1
+        assert asyncio.run(pc.run_due({"posting_enabled": True})) == 1
         assert cq.get(conn, row["id"])["status"] == "posted" and cq.get(conn, row["id"])["attempts"] == 1
 
 

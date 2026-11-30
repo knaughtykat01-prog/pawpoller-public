@@ -171,6 +171,14 @@ def _seed_settings_from_env():
                 logger.warning("PAWPOLLER_AUTO_BACKUP_KEEP=%r isn't a number; ignored", val)
         else:
             updates[settings_key] = val
+    if updates and config.vault_locked():
+        # BGSTART: the vault's key isn't available yet; a login written now would be refused (VaultLocked) and
+        # "missing" above only means "not readable yet". Settings that aren't logins are still seeded.
+        skipped = [k for k in updates if config.is_credential_key(k)]
+        updates = {k: v for k, v in updates.items() if k not in skipped}
+        if skipped:
+            logger.warning("The credential vault is locked, so %d login(s) from the environment weren't seeded.",
+                           len(skipped))
     if updates:
         config.save_settings(updates)
         logger.info("Seeded %d credential(s) from environment (first-run only): %s",
@@ -666,6 +674,11 @@ def _reset_password(port: int | None = None) -> int:
     if len(pw) < 8:
         print("Too short: use at least 8 characters. Nothing was changed.")
         return 1
+    # BGSTART: this console run has no keyring worker of its own; ask once, with a time limit.
+    config.ask_keyring_now()
+    if config.vault_unavailable() and not config.vault_locked():
+        print("PawPoller can't open the saved logins on this computer, so they are kept aside (not deleted) and "
+              "the new password starts a fresh store. Enter your site logins again in Settings after you sign in.")
     try:
         config.save_settings({"auth_password_hash": config.hash_password(pw)})
         config.rotate_session_secret()   # every signed-in browser is signed out, as the emailed reset does
@@ -741,6 +754,10 @@ def main():
 
     if args.reset_password:
         raise SystemExit(_reset_password(args.port))
+
+    # BGSTART (R7.4): a server has no worker asking the keyring for it; one bounded ask before anything decides
+    # sign-in or seeds logins. Most servers keep their key in PAWPOLLER_VAULT_KEY or .vault_key and skip this.
+    config.ask_keyring_now()
 
     # SECURITY: don't silently expose an unauthenticated dashboard.
     if args.host not in ("127.0.0.1", "::1", "localhost") and not config.is_dashboard_auth_required():

@@ -2,6 +2,31 @@
 
 Generated from the release notes: each version's plain-language summary.
 
+## [4.93.0] - 2026-11-29 - Keep PawPoller running in the background
+
+> - After updating, PawPoller asks once whether to keep running in the background and to open by itself when you sign in.
+> - When it opens by itself at sign-in, PawPoller now starts with no window, just its icon by the clock, even if it updates first.
+> - Opening PawPoller while it's already running now brings its window forward instead of starting a second copy.
+> - Starting while your computer's keyring is still locked no longer leaves PawPoller without your saved site logins.
+> - The installer's "Launch when Windows starts" box is gone: PawPoller asks you after setup instead.
+> - A damaged settings file no longer wipes your saved site logins the next time something is saved.
+> - PawPoller's log now says why a scheduled post went out late: posting switched off, the computer asleep, or PawPoller closed.
+> - Uninstall is no longer offered on a server, and only the installed app can remove PawPoller's start-up and login entries.
+> - The Logs screen opens on this computer's own log, and the desktop app has an Open logs folder button for bug reports.
+> - Fixed a crash when you left the Library, Collections, Commissions or a few other pages before they had finished loading.
+> - The Metadata drawer now saves stories rated "general" or "teen" without making you pick the rating again.
+> - Stories rated General Audiences are no longer blurred in safe mode.
+> - A copy installed for all users now says to run the latest Setup instead of pretending to update.
+> - A copy at the top of a drive (like E:\) now asks to be moved into its own folder before it updates.
+> - Ctrl+K's "Toggle theme" now opens Settings → Appearance, as it says.
+> - Error reports you choose to send now say which file and line went wrong.
+> - The Posting switch in Settings → Publishing now does what it says: while it's off, nothing is posted, Post now included.
+> - If a post now says posting is switched off, turn it on in Settings → Publishing.
+> - The Scheduled page now says when posting is switched off, instead of showing your posts as overdue with no reason.
+> - Updating no longer deletes other files that share PawPoller's folder (for example, if you unzipped it straight into Downloads).
+> - Uninstalling a copy you unzipped yourself now removes only PawPoller's own files, never the rest of the folder.
+> - Settings switches and the background question now say so when a change couldn't be saved.
+
 ## [4.92.5] - 2026-11-22 - The Start menu reset item, for real this time
 
 > - "Reset PawPoller password" now really appears in the Start menu on copies that update themselves. 4.92.4 meant to add it but skipped exactly those copies.
@@ -209,14 +234,3 @@ Generated from the release notes: each version's plain-language summary.
 > - A journal rated Teen now posts as Mature, not General, the same as stories.
 > - The tag preview's "sent" and "left out" now add up when a tag is listed twice.
 > - When AO3 is busy and asks you to try later, PawPoller now retries the post instead of giving up.
-
-## [4.88.1] - 2026-10-27 - Sites in A–Z order
-
-> - Every list of sites is now in A–Z order, so you can find yours at a glance: setup, Accounts, posting, pickers and Settings.
-> - Inkbunny no longer jumps to the top of Settings → Polling; it sits in its place with the rest.
-> - Importing a story from SquidgeWorld while a second SquidgeWorld account is being checked no longer mixes the two up.
-> - Plain-text story summaries brought in from PostyBirb show symbols like & properly again.
-> - Small security tidy-ups in the story editor's error messages and in cancelling a move upload.
-> - Each account's sign-in button is now called Sign in (it was Credentials), and on FurAffinity, X, Newgrounds and Itaku it stands out.
-> - On a server or hosted seat, the Accounts page now says how to sign in to those four sites with the desktop app.
-> - If the desktop app is still connected to an old server address that now only runs the Instagram relay, it says so instead of showing a blank "Not Found" page.

@@ -29,11 +29,12 @@ Double-click the downloaded file.
   [portable version](#installing-without-the-installer-portable-zip) below.
 
 **Step 3. Work through the installer.**
-Click **Next** through the pages. Two boxes are worth a look:
+Click **Next** through the pages. One box is worth a look:
 
 - **Create a desktop shortcut**: tick it if you'd like an icon on your desktop.
-- **Launch PawPoller when Windows starts**: tick it if you want PawPoller to start by itself
-  every time you log in. This is how you keep your stats coming in without thinking about it.
+
+(Starting PawPoller by itself when you sign in is a question PawPoller asks you after setup. See
+**Keeping it running** below.)
 
 On the last page, leave **Launch PawPoller now** ticked and click **Finish**.
 
@@ -75,13 +76,22 @@ sent and what never is. Choose **Yes, send them** or **No thanks**. You can chan
 
 Now go to [Connecting your sites](AFTER_INSTALL.md#connecting-your-sites).
 
-**Keeping it running.** PawPoller only collects stats while it's open. Two settings help, both
-under **Settings → General**:
+**Keeping it running.** PawPoller only collects stats and sends scheduled posts while it's
+running. Soon after setup it asks **Keep PawPoller running?** with two boxes, both ticked:
 
-- **Start with Windows**: opens PawPoller every time you log in.
-- **Minimize to system tray on close**: closing the window hides PawPoller next to the clock
-  instead of quitting, so it keeps working. To quit properly, right-click the PawPoller icon by
-  the clock and choose **Quit**.
+- **Keep running in the background when I close the window**: closing the window leaves
+  PawPoller running, with only its icon by the clock (it may be behind the small **^** arrow).
+- **Open PawPoller when I sign in to this computer, in the background**: it starts by itself
+  each time you sign in, with only its icon showing.
+
+Click **Save** to keep both, or untick what you don't want first.
+
+- **You'll see:** the dashboard again. Nothing else changes until you close the window.
+- **To open the window again:** double-click PawPoller's icon by the clock.
+- **To quit properly:** right-click the icon and choose **Quit**.
+
+You can change both later under **Settings → General**: **Keep running in the background when
+closed** and **Open when you sign in, in the background**.
 
 **Updates** happen by themselves. When you open PawPoller it checks for a newer version first,
 installs it, and then opens.
@@ -105,8 +115,10 @@ Double-click the file.
 
 **Step 4 onwards.** Follow Steps 4 to 10 of [A1](#a1-windows) above. They are the same.
 
-To start PawPoller when you log in, turn on **Settings → General → Start with Windows**. The
-name says Windows, but it works on Linux too.
+PawPoller asks a shorter version of the **Keep PawPoller running?** question on Linux. It can't
+show its icon by the clock on Linux yet, so it doesn't offer to keep running after you close the
+window: closing the window quits it. It can still open by itself when you sign in. It then starts
+with no window: open PawPoller the usual way to see it.
 
 ---
 

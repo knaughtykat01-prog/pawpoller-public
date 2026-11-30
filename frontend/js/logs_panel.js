@@ -1,5 +1,5 @@
 /* PawPoller floating logs panel — opt-in widget that tails
- * logs/{server,app,polling}.log via SSE.
+ * this install's log (logs/app.log on the desktop, logs/server.log on a server) via SSE.
  *
  * Bottom-right toggle ("Logs") above the toast stack. Click to
  * expand a 460x340 panel with a level filter, file picker, pause
@@ -21,7 +21,7 @@
 
 (function () {
     const STORAGE_KEY = 'pp_logs_panel_state';
-    const FILES = ['app', 'server', 'polling'];
+    const FILES = ['app', 'server'];      // each install writes one of them (polling.log was never written)
     const LEVELS = ['all', 'debug', 'info', 'warning', 'error'];
     const MAX_LINES = 1500;
 
@@ -96,6 +96,15 @@
 
         const fileSel = panelEl.querySelector('.pp-logs-file');
         fileSel.value = state.file;
+        // The logs with lines in them, this install's own first: it opens on that one, and the choice shows only for two.
+        API.getLogs({ lines: 10 }).then((d) => {
+            const files = d.files || [];
+            fileSel.hidden = files.length < 2;
+            if (!files.length || files.includes(state.file)) return;
+            state.file = fileSel.value = files[0];
+            saveState();
+            if (state.open) { clearView(); reconnect(); }
+        }).catch(() => { /* keep the stored choice */ });
         fileSel.addEventListener('change', () => {
             state.file = fileSel.value;
             saveState();

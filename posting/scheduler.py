@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from datetime import datetime, timezone
 
 import config
 from database.db import get_connection
@@ -86,9 +87,98 @@ def start_posting_scheduler() -> None:
         logger.debug("Posting scheduler thread exiting: %s", e)
 
 
+# ── SCHEDLOG (spec 096, operator 30 Nov): the log says why a scheduled post didn't go out on time ────────────
+_GAP = 10 * 60                 # asleep / not running / late: only gaps longer than this are logged
+_BEAT_EVERY = 5 * 60           # how often the "last running" time is written
+_paused_why: str | None = None
+_beat_at = 0.0
+
+
+def _utc(ts: float) -> str:
+    try:
+        return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M")
+    except (OverflowError, OSError, ValueError):     # a hand-edited or restored date out of range: never stop the loop
+        return "?"
+
+
+def _span(seconds: float) -> str:
+    m = int(seconds // 60)
+    d, h, m = m // 1440, m // 60 % 24, m % 60
+    return " ".join(p for p in (f"{d} d" if d else "", f"{h} h" if h else "", f"{m} min") if p)
+
+
+def _note_pause(why: str) -> None:
+    """One line when scheduled sending stops or starts again, with the reason; never one a minute."""
+    global _paused_why
+    if why == _paused_why:
+        return
+    if why:
+        logger.warning("Scheduled posts are paused: %s", why)
+    elif _paused_why:
+        logger.info("Scheduled posts resumed.")
+    _paused_why = why
+
+
+def _beat(now: float) -> None:
+    """Write when this copy was last running (every few minutes), so the next start can say how long it was off."""
+    global _beat_at
+    if 0 <= now - _beat_at < _BEAT_EVERY:      # 2: a clock set back doesn't stop the writes
+        return
+    _beat_at = now
+    try:
+        (config.DATA_DIR / "last_running.txt").write_text(datetime.fromtimestamp(now, timezone.utc).isoformat(),
+                                                          encoding="utf-8")
+    except OSError as e:
+        logger.debug("last-running time not written (%s)", type(e).__name__)
+
+
+def _note_downtime(now: float | None = None) -> None:
+    """At start: how long scheduled sending didn't run (closed, crashed, computer off or asleep, or a send stuck:
+    the time is only written between sends)."""
+    now = time.time() if now is None else now
+    try:
+        last = datetime.fromisoformat((config.DATA_DIR / "last_running.txt").read_text(encoding="utf-8").strip()).timestamp()
+    except (OSError, ValueError):
+        last = None
+    if last is not None and now - last > _GAP:
+        logger.info("Scheduled sending last ran at about %s UTC and started again at %s UTC (%s): PawPoller was closed, "
+                    "the computer was off or asleep, or a send was stuck", _utc(last), _utc(now), _span(now - last))
+    _beat(now)
+
+
+async def _nap(seconds: float, sleep=None, clock=time.time) -> None:
+    """asyncio.sleep, and a line when far more clock time passed than asked: the computer was asleep."""
+    before = clock()
+    await (sleep or asyncio.sleep)(seconds)
+    after = clock()
+    if after - before > seconds + _GAP:
+        logger.warning("The computer was asleep (or PawPoller was suspended, or the clock changed) from %s to %s UTC (%s)",
+                       _utc(before), _utc(after), _span(after - before))
+    _beat(after)
+
+
+def _late_by(item, now: float | None = None) -> tuple[float, str] | None:
+    """(seconds late, due time) for a scheduled row past its time by more than _GAP, else None."""
+    keys = item.keys()
+    if "attempts" in keys and item["attempts"]:          # a retry of this row: its first try was the on-time one
+        return None
+    due = item["scheduled_at"] if "scheduled_at" in keys else None
+    if not due:
+        return None
+    try:
+        when = datetime.fromisoformat(str(due))
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)         # stored as SQLite's datetime('now'): UTC
+    late = (time.time() if now is None else now) - when.timestamp()
+    return (late, _utc(when.timestamp())) if late > _GAP else None
+
+
 async def _scheduler_loop() -> None:
     """Main scheduler loop."""
     logger.info("Posting scheduler started (mode=%s)", _runtime_mode)
+    _note_downtime()
 
     # Brief startup delay to let other services initialize
     await asyncio.sleep(5)
@@ -97,9 +187,13 @@ async def _scheduler_loop() -> None:
     while True:
         LAST_TICK = time.monotonic()
         try:
-            settings = config.get_settings()
-            if not settings.get("posting_enabled", False):
-                await asyncio.sleep(SCHEDULER_CHECK_INTERVAL)
+            # BGSTART: the vault state of THIS read, so the paired-comment path below never takes logins from a
+            # read made while the vault was locked.
+            settings, vault_unavailable = config._get_settings_state()
+            why = manager.posting_off(settings) or (manager.VAULT_LOCKED_REASON if vault_unavailable else "")
+            _note_pause(why)
+            if why:   # locked, switched off, or moved away
+                await _nap(SCHEDULER_CHECK_INTERVAL)
                 continue
 
             # Paired comments whose automatic retry is due (spec 021, FR-017): at most a
@@ -126,13 +220,13 @@ async def _scheduler_loop() -> None:
             if items:
                 await _process_queue_item(items[0])
                 # Brief pause between queue items to avoid busy-looping
-                await asyncio.sleep(5)
+                await _nap(5)
             else:
-                await asyncio.sleep(SCHEDULER_CHECK_INTERVAL)
+                await _nap(SCHEDULER_CHECK_INTERVAL)
 
         except Exception as e:
             logger.error("Posting scheduler error: %s", e, exc_info=True)
-            await asyncio.sleep(SCHEDULER_CHECK_INTERVAL)
+            await _nap(SCHEDULER_CHECK_INTERVAL)
 
 
 _slot_jobs: dict[str, str] = {}   # slot → activity job id (spec 017)
@@ -234,6 +328,9 @@ async def _process_queue_item_core(item: dict) -> None:
             "Queue item #%d was already claimed or cancelled — skipping", queue_id
         )
         return
+    late = _late_by(item)
+    if late:
+        logger.warning("Queue item #%d is going out %s after its time (due %s UTC)", queue_id, _span(late[0]), late[1])
 
     try:
         # A persona-first schedule is checked again when it comes due (4.43.1, BATCHOPEN):

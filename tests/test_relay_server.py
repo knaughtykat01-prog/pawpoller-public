@@ -120,7 +120,7 @@ class TestStartRefusals:
 
     def test_a_data_folder_with_credentials_is_refused_by_name_not_value(self, monkeypatch):
         field = sorted(config.CREDENTIAL_FIELDS)[0]
-        monkeypatch.setattr(config, "get_settings", lambda: {field: "s3cret-value"})
+        monkeypatch.setattr(config, "_get_settings_state", lambda: ({field: "s3cret-value"}, False))
         why = relay_server.refusal()
         assert field in why and "s3cret-value" not in why
 
@@ -132,7 +132,8 @@ class TestStartRefusals:
 
     def test_a_vault_it_cant_open_is_refused_not_set_aside(self, monkeypatch):
         # Security review (048, Medium): no key → the vault reads as {} and looked empty.
-        monkeypatch.setattr(config, "_vault_unreadable", True)
+        # BGSTART: the vault state comes from the same read as the settings (unreadable or locked alike).
+        monkeypatch.setattr(config, "_get_settings_state", lambda: ({}, True))
         assert "locked credential vault" in relay_server.refusal()
 
     def test_main_exits_1_on_a_refusal(self, monkeypatch):

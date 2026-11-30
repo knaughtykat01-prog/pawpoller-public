@@ -96,6 +96,28 @@ def test_scrub_removes_secrets_paths_handles_and_settings_handles():
     assert "furaffinity.net/…" in s
 
 
+def test_scrub_keeps_script_file_and_line_in_a_browser_stack():
+    """FECRASHSTACK: every frame keeps `file.js:line:col`; the rest of the address goes, other URLs still cut to the host."""
+    stack = ("TypeError: Cannot set properties of null (setting 'innerHTML')\n"
+             "    at Object.render (http://127.0.0.1:8420/js/bookshelf.js?v=4.92.5:135:52)\n"
+             "    at async App.route (https://seat.example.app/js/app.js:1270:9)\n"
+             "render@http://127.0.0.1:8420/js/collections.js?v=4.92.5:73:13\n"
+             "see https://furaffinity.net/view/123/ and https://cdn.example/u/someone/lib.js")
+    s = tc.scrub(stack)
+    assert "at Object.render (bookshelf.js:135:52)" in s
+    assert "at async App.route (app.js:1270:9)" in s and "\nrender" + "@collections.js:73:13\n" in s   # Firefox's form
+    assert "127.0.0.1" not in s and "seat.example.app" not in s
+    assert "furaffinity.net/…" in s and "someone" not in s      # a script URL with no line is still cut to the host
+
+
+def test_scrub_is_quick_on_text_built_to_slow_it():
+    """The stack-frame pattern backtracked: 8 KB of `http://a/b.js?` took 10 s (4.93.0 release review)."""
+    import time
+    t = time.monotonic()
+    tc.scrub("http://a/b.js?" * 1200, 100_000)
+    assert time.monotonic() - t < 2
+
+
 def test_scrub_clips():
     assert len(tc.scrub("word " * 400, 500)) == 500
 
@@ -352,6 +374,12 @@ def test_routes_frontend_error_and_test_report(client, _isolated):
     assert r.json()["outcome"] == "queued"
     q = tc._load_pending()[0]
     assert q["kind"] == "frontend" and q["where"] == "frontend:app.js:1234" and q["context"]["page"] == "#/library"
+    # FECRASHSTACK: an unhandled rejection has no source, so it is placed by its first script frame
+    client.post("/api/tech/frontend-error", json={
+        "message": "Cannot set properties of null (setting 'innerHTML')", "line": 0, "error_class": "TypeError",
+        "stack": "TypeError: x\n    at Object.render (http://127.0.0.1:8420/js/collections.js?v=4.92.5:73:13)"})
+    q = tc._load_pending()[-1]
+    assert q["where"] == "frontend:collections.js:73" and "(collections.js:73:13)" in q["traceback"]
     assert client.post("/api/tech/frontend-error", json={}).status_code == 400
     # a user-fixable browser error (offline) is not queued
     r = client.post("/api/tech/frontend-error", json={"message": "Failed to fetch: network is unreachable"})

@@ -32,7 +32,7 @@ from typing import Optional
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, Query, HTTPException, UploadFile, File, Request
+from fastapi import APIRouter, Depends, Query, HTTPException, UploadFile, File, Request
 from fastapi.responses import Response, StreamingResponse
 
 from database.db import get_connection, init_db
@@ -48,6 +48,7 @@ from polling.background import spawn, spawn_poll
 from clients.ib.client import InkbunnyClient
 import config
 import updater
+from routes.tech_api import _from_dashboard   # spec 079's own-page check (BGSTART's POST)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
@@ -2074,7 +2075,8 @@ def get_preferences():
         "minimize_to_tray": settings.get("minimize_to_tray", False),
         "auto_update": settings.get("auto_update", True),
         "update_skip_version": settings.get("update_skip_version", ""),
-        "run_on_startup": config.get_run_on_startup(),
+        # BGSTART: a source checkout or a moved data folder doesn't own the installed copy's entry, so it reads off
+        "run_on_startup": config.get_run_on_startup() if _owns_signin_entry() else False,
         "display_timezone": settings.get("display_timezone", "UTC"),
         # 4.71.0 (spec 035): this copy moved to another PawPoller and paused itself (the banner).
         "moved_away_at": settings.get("moved_away_at"),
@@ -2166,6 +2168,12 @@ def get_preferences():
     }
 
 
+def _owns_signin_entry() -> bool:
+    """BGSTART: only the installed desktop app, on its own data folder, reads or changes the sign-in entry."""
+    import bgstart
+    return bgstart.is_desktop_runtime() and bgstart.packaged_normal_folder()
+
+
 @router.post("/settings/preferences")
 def save_preferences(body: dict):
     """Save application preferences and apply startup registry change.
@@ -2181,8 +2189,12 @@ def save_preferences(body: dict):
     update = {}
 
     # ── Application toggles ────────────────────────────────────
+    # BGSTART (FR-SEC-006): the two background switches take JSON booleans only ("false" is truthy text).
+    for key in ("minimize_to_tray", "run_on_startup"):
+        if key in body and type(body[key]) is not bool:
+            raise HTTPException(status_code=400, detail=f"{key} must be true or false")
     if "minimize_to_tray" in body:
-        update["minimize_to_tray"] = bool(body["minimize_to_tray"])
+        update["minimize_to_tray"] = body["minimize_to_tray"]
     # Startup update gate (4.9.0): on by default; one version may be skipped.
     if "auto_update" in body:
         update["auto_update"] = bool(body["auto_update"])
@@ -2444,11 +2456,65 @@ def save_preferences(body: dict):
     # Handled separately because it modifies the system registry
     # (Windows) or launch agents (macOS) rather than settings.json
     if "run_on_startup" in body:
-        enabled = bool(body["run_on_startup"])
-        config.set_run_on_startup(enabled)
+        if not _owns_signin_entry():   # either way: turning it off from a demo would delete the installed copy's entry
+            raise HTTPException(status_code=400, detail="Opening at sign-in is only for the installed desktop app.")
+        if not config.set_run_on_startup(body["run_on_startup"]):
+            # Nothing else in this save is lost: the switch flips back and the page says why (FR-014).
+            if update:
+                config.save_settings(update)
+            raise HTTPException(status_code=400, detail=config.STARTUP_WRITE_FAILED)
     if update:
         config.save_settings(update)
     return {"status": "success", "message": "Preferences saved"}
+
+
+# ── BGSTART (spec 096): the once-only "keep running in the background" question ───────────────────────────────
+# The server decides whether to ask (bgstart.should_ask, research R8); the page only asks. The POST also carries
+# spec 079's own-page check: a page on another localhost port is same-site and would send the session cookie too.
+_BG_REFUSED = "This question is only for the desktop app installed on this computer."
+
+
+def _background_state(settings: dict) -> dict:
+    import bgstart
+    entry = config.startup_entry_state() if _owns_signin_entry() else "off"   # never the installed copy's, from a demo
+    tray, signin = bgstart.offers()
+    return {"ask": bgstart.should_ask(settings), "tray": tray, "autostart": signin,
+            "keep_running": bool(settings.get("minimize_to_tray", False)),
+            "open_at_signin": entry in ("background", "window"), "entry": entry}
+
+
+@router.get("/desktop/background")
+def background_question():
+    return _background_state(config.get_settings())
+
+
+@router.post("/desktop/background", dependencies=[Depends(_from_dashboard)])
+def background_answer(body: dict):
+    import bgstart
+    action = body.get("action") if isinstance(body, dict) else None
+    if action not in ("save", "close"):
+        raise HTTPException(status_code=400, detail="action must be 'save' or 'close'")
+    if not (bgstart.is_desktop_runtime() and bgstart.packaged_normal_folder()):
+        raise HTTPException(status_code=400, detail=_BG_REFUSED)
+    stamp = {"at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), "version": config.APP_VERSION,
+             "how": "saved" if action == "save" else "closed"}
+    signin_error = ""
+    if action == "save":
+        keep, at_signin = body.get("keep_running"), body.get("open_at_signin")
+        if type(keep) is not bool or type(at_signin) is not bool:
+            raise HTTPException(status_code=400, detail="keep_running and open_at_signin must be true or false")
+        tray, signin = bgstart.offers()
+        update: dict[str, object] = {"bgstart_asked": stamp}
+        if tray:                               # a choice the computer can't offer is ignored
+            update["minimize_to_tray"] = keep
+        config.save_settings(update)
+        if signin and not config.set_run_on_startup(at_signin):
+            signin_error = config.STARTUP_WRITE_FAILED
+    else:
+        config.save_settings({"bgstart_asked": stamp})
+    state = _background_state(config.get_settings())
+    return {"ok": True, "keep_running": state["keep_running"], "open_at_signin": state["open_at_signin"],
+            "signin_error": signin_error}
 
 
 # ── Settings: guided-tour "seen" set (2.82.0) ─────────────────
@@ -3195,6 +3261,9 @@ def apply_update(body: dict):
         raise HTTPException(400, "Updates install only the latest official release")
     if not updater.is_official_asset(download_url):
         raise HTTPException(400, "The update is not an official PawPoller release")
+    reason = updater.self_update_blocker()   # before the download: a drive root or an all-users copy (4.93.0)
+    if reason:
+        raise HTTPException(400, reason)
     try:
         zip_path = updater.download_update(download_url)
         updater.apply_update(zip_path)
@@ -3600,29 +3669,75 @@ async def restore_backup(file: UploadFile = File(...)):
 
 # ── Application Logs ─────────────────────────────────────────
 
-@router.get("/logs")
-def get_logs(lines: int = Query(200, ge=10, le=2000), file: str = Query("server")):
-    """Return the last N lines of a log file.
+# Each install writes one log, polling included: the desktop app app.log (main.py), a server or hosted seat
+# server.log (server.py). polling.log was offered too but nothing has written it, so it showed an empty page.
+_LOG_FILES = ("app", "server")
 
-    Reads from LOGS_DIR/{file}.log.  Only whitelisted filenames are allowed
-    to prevent path traversal.  Returns newest lines last (natural log order).
+
+def _log_files() -> list[str]:
+    """The logs with anything in them, the one written to last first. On one install that is its own log alone."""
+    found = []
+    for name in _LOG_FILES:
+        try:
+            st = (config.LOGS_DIR / f"{name}.log").stat()
+        except OSError:
+            continue
+        if st.st_size:
+            found.append((st.st_mtime, name))
+    return [name for _, name in sorted(found, reverse=True)]
+
+
+@router.get("/logs")
+def get_logs(lines: int = Query(200, ge=10, le=2000), file: str = Query("")):
+    """Return the last N lines of a log file, and which logs have anything in them (`files`).
+
+    No `file` reads this install's own log. Only the names in _LOG_FILES are read (no path from the request).
+    Returns newest lines last (natural log order).
     """
-    allowed = {"server", "app", "polling"}
-    if file not in allowed:
-        raise HTTPException(400, f"Invalid log file. Allowed: {', '.join(sorted(allowed))}")
+    files = _log_files()
+    if not file:
+        from posting.scheduler import detect_runtime_mode
+        file = files[0] if files else ("app" if detect_runtime_mode() == "desktop" else "server")
+    if file not in _LOG_FILES:
+        raise HTTPException(400, f"Invalid log file. Allowed: {', '.join(_LOG_FILES)}")
     log_path = config.LOGS_DIR / f"{file}.log"
     if not log_path.exists():
-        return {"lines": [], "file": file, "total_lines": 0}
+        return {"lines": [], "file": file, "files": files, "total_lines": 0}
     try:
         # Read the file and return the tail
         all_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
         tail = all_lines[-lines:] if len(all_lines) > lines else all_lines
-        return {"lines": tail, "file": file, "total_lines": len(all_lines)}
+        return {"lines": tail, "file": file, "files": files, "total_lines": len(all_lines)}
     except OSError as e:
         raise HTTPException(500, f"Failed to read log file: {e}")
 
 
-_LOG_TAIL_ALLOWED = {"server", "app", "polling"}
+@router.post("/logs/open-folder", dependencies=[Depends(_from_dashboard)])
+def open_logs_folder(request: Request):
+    """The desktop app only: show the logs folder in the computer's file browser (Explorer, Finder, the Linux file
+    manager), for attaching a log to a bug report. The folder is fixed; nothing in the request names a path.
+    A caller on this computer only: a from-source server with pywebview installed also reports "desktop" (SEC083 (18)).
+    The dashboard's own page only (4.93.0): a desktop app with no password lets any loopback caller in."""
+    import os
+    import subprocess
+    import sys
+    from dashboard import _client_is_loopback
+    from posting.scheduler import detect_runtime_mode
+    if detect_runtime_mode() != "desktop" or not _client_is_loopback(request):
+        raise HTTPException(403, "Only the desktop app can open a folder on this computer.")
+    folder = str(config.LOGS_DIR)
+    try:
+        if sys.platform == "win32":
+            os.startfile(folder)
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", folder],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        raise HTTPException(409, f"The folder didn't open. Your logs are in {folder}")
+    return {"ok": True}
+
+
+_LOG_TAIL_ALLOWED = set(_LOG_FILES)
 
 
 def _log_sse(payload: dict) -> bytes:

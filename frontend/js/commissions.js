@@ -74,10 +74,12 @@ window.Commissions = {
             archivedCount = d.archived_count || 0;
             if (Array.isArray(d.statuses) && d.statuses.length) this._statuses = d.statuses;
         } catch (err) {
+            if (App._stale(_rt)) return;   // they left while it loaded: #comm-board is gone (FECRASHSTACK)
             document.getElementById('comm-board').innerHTML =
                 `<div class="card error">Failed to load commissions: ${this.esc(err.message)}</div>`;
             return;
         }
+        if (App._stale(_rt)) return;
         // Toolbar — the archived toggle (only when there's an archive to see).
         const tb = document.getElementById('comm-toolbar');
         if (archived) {
@@ -155,10 +157,12 @@ window.Commissions = {
         try {
             c = await API.getCommission(id);
         } catch (err) {
+            if (App._stale(_rt)) return;
             document.getElementById('comm-detail').innerHTML =
                 `<div class="card error">Couldn't open this commission: ${this.esc(err.message)}</div>`;
             return;
         }
+        if (App._stale(_rt)) return;
         this._current = c;
         const money = this._money(c);
         const artLink = c.artwork_name

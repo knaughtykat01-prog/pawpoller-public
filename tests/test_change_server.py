@@ -732,7 +732,8 @@ class _Win:
         self.title, self.url, self.html, self.kw = title, url, html, kw
         self.exposed, self.loaded, self.scripts = [], [], []
         self.destroyed = self.shown = False
-        self.events = types.SimpleNamespace(closing=_Ev(), closed=_Ev(), loaded=_Ev())
+        self.events = types.SimpleNamespace(closing=_Ev(), closed=_Ev(), loaded=_Ev(),
+                                            minimized=_Ev(), restored=_Ev(), maximized=_Ev())
 
     def expose(self, *fns):
         self.exposed += [f.__name__ for f in fns]

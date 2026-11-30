@@ -156,6 +156,11 @@ async def poller_loop(code, run_cycle, *, sleep=asyncio.sleep,
     while True:
         if wait > 0:
             await sleep(wait)
+        if config.vault_locked():
+            # BGSTART: the logins are still locked (a keyring that answers after start-up). Try again in a minute,
+            # not a whole interval, so a start at sign-in polls as soon as they open (FR-012).
+            wait = 60
+            continue
         settings = get_settings()
         if is_paused(settings, code):
             logger.info("%s poll skipped — polling is paused", code.upper())

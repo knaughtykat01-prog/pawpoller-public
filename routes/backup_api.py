@@ -201,7 +201,9 @@ _KEEP_ON_RESTORE = ("posting_story_archive_path", "artwork_archive_path", "auto_
                     "tw_gallerydl_path",       # a program PawPoller runs: never chosen by a backup
                     # spec 079 (FR-SEC-001): this install's own consent and ask state, never a backup's
                     "consent_records", "tech_reports", "tech_usage", "ig_relay_enabled", "first_poll_ok_at",
-                    "usage_ask")
+                    "usage_ask",
+                    # BGSTART (FR-SEC-009): this computer's keep-running switch and when it was asked
+                    "minimize_to_tray", "bgstart_asked")
 
 
 def _keep_local_settings(live: Path, incoming: Path) -> None:

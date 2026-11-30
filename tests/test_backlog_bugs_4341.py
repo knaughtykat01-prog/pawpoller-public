@@ -189,7 +189,7 @@ class TestThereIsAWayBackFromAForgottenPassword:
         """So it still works on an install whose updates are failing."""
         src = open("main.py", encoding="utf-8").read()
         i = src.index("def main():")
-        block = src[i:i + 1400]
+        block = src[i:src.index("\ndef ", i + 1)]   # the whole of main(), which grew with BGSTART's claim
         assert block.index("--reset-password") < block.index("update_gate")
 
     def test_the_password_is_never_an_argument(self):

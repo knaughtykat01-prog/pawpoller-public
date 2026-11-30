@@ -537,6 +537,7 @@ const API = {
     pausePlatformPolling(code) { return this.post(`/api/poll/pause/${code}`); },
     resumePlatformPolling(code) { return this.post(`/api/poll/resume/${code}`); },
     getLogs(params = {}) { return this.get('/api/logs', params); },
+    openLogsFolder() { return this.post('/api/logs/open-folder', {}, { quiet: [409] }); },   // the page says where the logs are
     clearSession() { return this.post('/api/session/clear'); },
     getAuthStatus() { return this.get('/api/auth/status'); },
     authLogin(data) { return this.post('/api/auth/login', data); },
@@ -646,6 +647,11 @@ const API = {
     saveCredentials(data) { return this.post('/api/settings/credentials', data); },
     getPreferences() { return this.get('/api/settings/preferences'); },
     savePreferences(data) { return this.post('/api/settings/preferences', data); },
+    // BGSTART (096): the once-only background question. The server decides whether to ask.
+    getBackgroundStart() { return this.get('/api/desktop/background'); },
+    answerBackgroundStart(body) { return this.post('/api/desktop/background', body, { quiet: [400] }); },
+    // The plain sentence from a refused save (`API 400: {"detail": "…"}`), for a toast.
+    errorDetail(err) { return _cleanErr(String((err && err.message) || '').replace(/^API \d+: /, '')); },
     // Tech Centre (4.10.0): consent, the first-error prompt, status for Diagnostics.
     getTechStatus() { return this.get('/api/tech/status'); },
     setTechConsent(value) { return this.post('/api/tech/consent', { value }); },

@@ -132,10 +132,12 @@ window.Bookshelf = {
         try {
             data = await API.getWorks();
         } catch (err) {
+            if (App._stale(_rt)) return;   // they left while it loaded: #shelf-grid is gone (FECRASHSTACK)
             document.getElementById('shelf-grid').innerHTML =
                 `<div class="card error">Couldn't open the library: ${this.esc(err.message)}</div>`;
             return;
         }
+        if (App._stale(_rt)) return;
         this._works = (data && data.works) || [];
         this._personas = (data && data.personas) || [];
         // The piece page's prev/next list is Masterpieces' cache; drop it so it
@@ -156,6 +158,13 @@ window.Bookshelf = {
      * while open, with a placeholder holding its space so the page doesn't jump.
      * Desktop keeps the sticky bar (4.45.1). */
     _TYPE_LABEL: { all: 'All', story: 'Stories', artwork: 'Artwork', discovered: 'Discovered', unfiled: 'Unfiled' },
+
+    /* The cover's data-rating word. Safe mode spares only `general`, so the archive's own word for it (the one the
+     * Metadata drawer saves) counts as general too (RATINGBLUR). Nothing else is widened: blank stays blurred. */
+    _safeRating(r) {
+        const k = String(r || '').trim().toLowerCase();
+        return k === 'general audiences' ? 'general' : k;
+    },
 
     _mountFab() {
         this._unmountFab();
@@ -844,7 +853,7 @@ window.Bookshelf = {
         const initials = this.esc((w.title || w.name || '?').trim().charAt(0).toUpperCase());
         // data-rating drives the SFW/safe-mode blur (safe_mode.css). Lower-cased
         // so "General" matches; missing/unknown → blurred by default in safe mode.
-        const rAttr = ` data-rating="${this.esc((w.rating || '').toLowerCase())}"`;
+        const rAttr = ` data-rating="${this.esc(this._safeRating(w.rating))}"`;
         // 4.18.0 (MEDIATYPES): a video / audio piece shows its kind + length on the cover (its poster).
         const mediaBadge = (window.MediaKinds && w.media_kind && w.media_kind !== 'image')
             ? `<span class="book-media-badge" title="${this.esc(w.media_kind)}">${this.esc(MediaKinds.badge(w.media, w.media_kind))}</span>` : '';
@@ -962,7 +971,7 @@ window.Bookshelf = {
             </a>` : '');
         }
         return (w.variants || []).map(v => {
-            const rAttr = ` data-rating="${this.esc((v.rating || w.rating || '').toLowerCase())}"`;
+            const rAttr = ` data-rating="${this.esc(this._safeRating(v.rating || w.rating))}"`;
             const cover = v.thumb_url
                 ? `<div class="book-cover"${rAttr} style="background-image:url('${this.esc(v.thumb_url)}')"><span class="book-vbadge">version</span></div>`
                 : `<div class="book-cover book-cover--blank"${rAttr}><span class="book-vbadge">version</span></div>`;

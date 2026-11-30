@@ -778,6 +778,11 @@ async def publish_post(post_id: int, platforms: list[str],
                        persona_id: int | None = None,
                        announce: bool = True) -> list[dict[str, Any]]:
     """`_publish_post` inside one CleanRun (spec 071), spanning the sites AND the Discord line."""
+    from posting.manager import posting_off
+    off = posting_off(settings)
+    if off:
+        return [{"platform": p, "account_id": (account_ids or {}).get(p) or 0, "success": False,
+                 "external_id": "", "external_url": "", "error": off} for p in platforms]
     from posting import metadata_strip
     with metadata_strip.CleanRun() as run:
         return await _publish_post(post_id, platforms, account_ids, settings, persona_id, announce, run=run)

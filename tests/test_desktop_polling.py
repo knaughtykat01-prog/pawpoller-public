@@ -129,6 +129,14 @@ class TestInterval:
         polls, slept = await drive(monkeypatch, settings=settings, cycle=cycle)
         assert polls == ["fa"] and slept == [90 * 60]
 
+    @pytest.mark.asyncio
+    async def test_locked_logins_retry_in_a_minute_not_an_interval(self, monkeypatch):
+        """BGSTART (spec 096 lean review): a keyring that answers after start-up must not cost a whole interval."""
+        locked = iter([True])
+        monkeypatch.setattr(dp.config, "vault_locked", lambda: next(locked, False))
+        polls, slept = await drive(monkeypatch, settings={"fa_poll_interval_minutes": 30}, max_sleeps=2)
+        assert polls == ["fa"] and slept == [60, 30 * 60]              # skipped while locked, then polled
+
 
 # ── The startup rule (§8 Q1) ──────────────────────────────────
 

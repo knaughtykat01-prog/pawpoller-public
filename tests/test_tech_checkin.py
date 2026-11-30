@@ -121,6 +121,8 @@ def test_packaging_source_when_not_frozen(monkeypatch):
     monkeypatch.setattr(tc.Path, "exists", lambda self: False)
     assert tc.packaging() == "source"
     monkeypatch.setenv("APPIMAGE", "/x/PawPoller.AppImage")
+    assert tc.packaging() == "source"           # BGSTART (R10): an $APPIMAGE alone may be another app's
+    monkeypatch.setattr(tc.config, "appimage_path", lambda: "/x/PawPoller.AppImage")
     assert tc.packaging() == "appimage"
 
 

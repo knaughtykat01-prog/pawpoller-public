@@ -269,7 +269,8 @@ window.PublishCheck = (function () {
             const data = await resp.json();
             _render(data);
         } catch (e) {
-            document.getElementById('publish-check-body').innerHTML =
+            const body = document.getElementById('publish-check-body');   // gone if the panel closed while it loaded
+            if (body) body.innerHTML =
                 '<div class="publish-check-error">Failed to load: ' +
                 _escape(e.message) + '</div>';
         }

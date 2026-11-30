@@ -7,6 +7,7 @@ browser errors. All auth-gated like every other ``/api`` route.
 from __future__ import annotations
 
 import logging
+import re
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -14,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 import techcentre
 
 logger = logging.getLogger(__name__)
+_JS_FRAME = re.compile(r"/([\w.-]+\.m?js)(?:\?[^\s\"'()]*?)?:(\d+)")   # `…/js/app.js?v=1:1234:17` → app.js, 1234
 
 
 def _from_dashboard(request: Request) -> None:
@@ -104,11 +106,16 @@ def tech_frontend_error(body: dict, request: Request):
         raise HTTPException(400, "message required")
     source = str(body.get("source") or "")[:120]
     line = body.get("line")
+    stack = str(body.get("stack") or "")[:4096]
+    if not source:   # an unhandled rejection carries no source: place it by its first script frame (FECRASHSTACK)
+        m = _JS_FRAME.search(stack)
+        if m:
+            source, line = m.group(1), m.group(2)
     where = f"frontend:{source.rsplit('/', 1)[-1]}:{line}" if source else "frontend"
     ua = request.headers.get("user-agent", "")[:60]
     outcome = techcentre.report(
         "frontend", where, str(body.get("error_class") or "JSError")[:80], message,
-        tb=str(body.get("stack") or "")[:4096],
+        tb=stack,
         context={"page": str(body.get("page") or "")[:80], "browser": ua},
     )
     return {"outcome": outcome}

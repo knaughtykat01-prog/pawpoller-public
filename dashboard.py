@@ -217,6 +217,13 @@ async def global_exception_handler(request: Request, exc: Exception):
 # operator-facing validation messages the SPA displays) but replaces the detail of
 # any 5xx with a generic message, logging the real one server-side. Closes ASVS
 # 5.0 V16.5.1 without touching ~200 individual raise sites.
+@app.exception_handler(config.VaultLocked)
+async def vault_locked_handler(request: Request, exc: config.VaultLocked):
+    """BGSTART: a write that would change the vault while the keyring is locked. Refused, nothing lost (R7.6)."""
+    logger.warning("Refused while the vault is locked: %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=409, content={"detail": config.VAULT_LOCKED_MESSAGE})
+
+
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     if exc.status_code >= 500 and _bad_input(exc.__context__):
@@ -1053,4 +1060,5 @@ async def serve_shared_draft(token: str):
 
 if __name__ == "__main__":
     import uvicorn
+    config.ask_keyring_now()   # BGSTART: run on its own, nothing else asks the keyring for the vault key
     uvicorn.run("dashboard:app", host=config.DASHBOARD_HOST, port=config.DASHBOARD_PORT)

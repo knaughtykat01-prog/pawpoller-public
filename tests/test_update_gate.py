@@ -132,7 +132,7 @@ class TestWiring:
         src = open("main.py", encoding="utf-8").read()
         i = src.index("def main():")
         body = src[i:]
-        assert body.index("update_gate.run()") < body.index("init_db()")
+        assert body.index("update_gate.run(") < body.index("init_db()")
 
     def test_preferences_carry_the_two_settings(self):
         src = open("routes/api.py", encoding="utf-8").read()

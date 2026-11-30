@@ -35,9 +35,10 @@ def test_connected_is_a_valid_mode_and_the_server_polls():
 
 
 def test_polling_owner_for_connected(monkeypatch):
-    monkeypatch.setattr(config, "get_settings", lambda: {"setup_mode": config.SETUP_MODE_CONNECTED})
+    # BGSTART: the owner is decided from one read that also says whether the vault could be opened.
+    monkeypatch.setattr(config, "_get_settings_state", lambda: ({"setup_mode": config.SETUP_MODE_CONNECTED}, False))
     assert config.get_polling_owner("desktop") == "server"
-    monkeypatch.setattr(config, "get_settings", lambda: {"setup_mode": config.SETUP_MODE_STANDALONE})
+    monkeypatch.setattr(config, "_get_settings_state", lambda: ({"setup_mode": config.SETUP_MODE_STANDALONE}, False))
     assert config.get_polling_owner("desktop") == "local"
 
 

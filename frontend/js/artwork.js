@@ -1066,10 +1066,12 @@ window.Artwork = {
         try {
             data = await API.getArtworkLog();
         } catch (err) {
+            if (App._stale(_rt)) return;
             document.getElementById('art-log').innerHTML =
                 `<div class="card error">Failed to load: ${this.esc(err.message)}</div>`;
             return;
         }
+        if (App._stale(_rt)) return;
         const rows = (data.log || []).map(e => `
             <tr>
                 <td>${this.esc(e.created_at || '')}</td>

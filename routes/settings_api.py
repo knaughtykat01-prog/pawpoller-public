@@ -149,6 +149,7 @@ async def vault_status():
         "mode": "local",
         "vault_exists": config.VAULT_PATH.exists(),
         "key_source": config.vault_key_source(),
+        "locked": config._get_settings_state()[1] and config.vault_locked(),   # BGSTART (R7.8)
     }
 
 
@@ -653,6 +654,12 @@ async def do_uninstall(req: UninstallRequest) -> dict:
             status_code=400,
             detail='Set "confirm": "UNINSTALL" in the request body to proceed.',
         )
+    # Spec 096 security review: a server or hosted seat would delete its whole data folder, and a copy run from
+    # source (a demo) shares the account's keyring and sign-in entry with the installed app.
+    import sys
+    import bgstart
+    if not (bgstart.is_desktop_runtime() and getattr(sys, "frozen", False)):
+        raise HTTPException(status_code=400, detail="Uninstall is only for the installed desktop app.")
 
     import uninstall
     result = uninstall.execute(

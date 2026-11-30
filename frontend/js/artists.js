@@ -79,10 +79,12 @@ window.Artists = {
             this._all = d.artists || [];
             this._personas = d.personas || [];
         } catch (err) {
-            document.getElementById('ar-list').innerHTML =
+            const el = document.getElementById('ar-list');   // gone if they left while it loaded (FECRASHSTACK)
+            if (el) el.innerHTML =
                 `<div class="empty-state">Could not load the registry: ${this.esc(err.message || err)}</div>`;
             return;
         }
+        if (!document.getElementById('ar-list')) return;
         this._draw();
     },
 

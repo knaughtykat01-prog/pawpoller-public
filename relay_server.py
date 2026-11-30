@@ -62,10 +62,10 @@ def refusal() -> str | None:
     # A real app's folder always has its database; the relay never makes one (security review, spec 048).
     if config.DB_PATH.exists():
         return real.format(config.DB_PATH.name)
-    s = config.get_settings()
-    # An app's vault this relay can't open (no key) reads as no credentials, and the first
+    s, unavailable = config._get_settings_state()
+    # An app's vault this relay can't open (no key, or a locked keyring) reads as no credentials, and the first
     # save_settings() would then set that vault aside. Refuse before anything is written.
-    if config._vault_unreadable:
+    if unavailable:
         return real.format("a locked credential vault")
     for field in sorted(config.CREDENTIAL_FIELDS):
         if s.get(field):

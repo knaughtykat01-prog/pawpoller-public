@@ -99,6 +99,13 @@ const MetaEditor = {
         'Mature',
         'Explicit',
     ],
+    // Older stories and the editor's own templates say `general` / `teen` (the server accepts both). The drawer
+    // shows them as these labels but leaves the saved word alone: the Library and safe mode read it (RATINGSHORT).
+    _RATING_SHORT: { general: 'General Audiences', teen: 'Teen And Up Audiences' },
+    _ratingLabel(r) {
+        const s = String(r || '');
+        return this._RATING_SHORT[s.trim().toLowerCase()] || s;
+    },
 
     // AO3 archive warnings (canonical list)
     WARNINGS: [
@@ -294,7 +301,7 @@ const MetaEditor = {
         const md = this.metadata || {};
         const ratingOptions = ['', ...this.RATINGS]
             .map(r => {
-                const selected = (md.rating || '').toString().toLowerCase() === r.toLowerCase() ? ' selected' : '';
+                const selected = this._ratingLabel(md.rating).toLowerCase() === r.toLowerCase() ? ' selected' : '';
                 const label = r || '(unset)';
                 return `<option value="${this._escape(r)}"${selected}>${this._escape(label)}</option>`;
             })
@@ -3631,7 +3638,7 @@ const MetaEditor = {
 
         const rating = this.metadata.rating;
         if (rating && rating !== '') {
-            const valid = this.RATINGS.some(r => r.toLowerCase() === rating.toString().toLowerCase());
+            const valid = this.RATINGS.some(r => r.toLowerCase() === this._ratingLabel(rating).toLowerCase());
             if (!valid) {
                 errors.push({ field: 'rating', msg: `Rating must be one of: ${this.RATINGS.join(', ')}` });
             }

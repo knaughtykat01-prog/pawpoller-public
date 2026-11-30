@@ -57,7 +57,7 @@ def two(tmp_path, monkeypatch):
         monkeypatch.setattr(config, "SETTINGS_PATH", inst.data / "settings.json")
         monkeypatch.setattr(config, "VAULT_PATH", inst.data / "settings.vault.json")
         monkeypatch.setenv("PAWPOLLER_VAULT_KEY", inst.key)
-        monkeypatch.setattr(config, "_vault_unreadable", False)
+        config._reset_vault_state()        # BGSTART: each install is its own process; the opening key is per run
 
     from posting import artwork_reader, story_reader
     monkeypatch.setattr(artwork_reader, "get_artwork_archive_path", lambda: current["i"].data / "artwork")
@@ -240,6 +240,7 @@ def test_unreadable_logins_travel_as_none_and_say_so(two, tmp_path, monkeypatch)
     old, _new, use, _c = two
     use(old)
     monkeypatch.setenv("PAWPOLLER_VAULT_KEY", Fernet.generate_key().decode())   # the old key is lost
+    config._reset_vault_state()                                                   # ...on its next start
     dest = tmp_path / "m.zip"
     move_api.write_move_zip(dest, PHRASE)
     z = zipfile.ZipFile(dest)

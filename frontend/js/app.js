@@ -1237,13 +1237,14 @@ const App = {
         if (!this._whatsNewChecked
             && !['dashboard-login', 'dashboard-setup', 'setup', 'signup', 'login', 'loading'].includes(parts[0])) {
             this._whatsNewChecked = true;
-            this._maybeShowWhatsNew();
+            this._whatsNewDone = this._maybeShowWhatsNew();   // the background question waits for it (096)
         }
 
         /* Tech Centre (4.10.0): an install that predates the consent step is asked
          * at its FIRST technical error — the backend holds the report until then. */
         if (!['dashboard-login', 'dashboard-setup', 'setup', 'signup', 'login', 'loading'].includes(parts[0])) {
             this._maybeShowTechPrompt();
+            this._maybeShowBgStart();
         }
 
         if (parts[0] === 'dashboard-login') {
@@ -1876,18 +1877,28 @@ const App = {
         const output = document.getElementById('log-output');
         const info = document.getElementById('log-info');
         if (!output) return;
-        const file = document.getElementById('log-file-select')?.value || 'server';
+        // Each install writes one log, polling included (app.log in the desktop app, server.log on a server or seat):
+        // the file choice lists the logs with lines in them and shows only when there are two (spec 083, alpha).
+        const sel = document.getElementById('log-file-select');
         const lines = document.getElementById('log-lines-select')?.value || '200';
         const autoScroll = document.getElementById('log-auto-scroll')?.checked !== false;
         output.textContent = 'Loading...';
         try {
-            const data = await API.getLogs({ file, lines });
+            const data = await API.getLogs({ file: sel ? sel.value : '', lines });
+            if (sel) {
+                const files = data.files || [];
+                if (files.join() !== [...sel.options].map((o) => o.value).join()) {
+                    sel.innerHTML = files.map((f) => `<option value="${Utils.escapeHtml(f)}">${Utils.escapeHtml(f)}.log</option>`).join('');
+                }
+                sel.value = data.file;
+                sel.hidden = files.length < 2;
+            }
             if (data.lines && data.lines.length > 0) {
                 output.textContent = data.lines.join('\n');
             } else {
                 output.textContent = '(no log entries)';
             }
-            if (info) info.textContent = `Showing ${data.lines?.length || 0} of ${data.total_lines || 0} lines from ${file}.log`;
+            if (info) info.textContent = `Showing ${data.lines?.length || 0} of ${data.total_lines || 0} lines from ${data.file}.log`;
             if (autoScroll) output.scrollTop = output.scrollHeight;
         } catch (err) {
             output.textContent = `Error loading logs: ${err.message}`;
@@ -2758,11 +2769,16 @@ const App = {
             rememberDays = status.remember_days || 30;
         } catch { /* proceed with defaults */ }
 
+        // BGSTART (R7.8): sign-in can't work while the saved logins can't be opened; say why above the form.
+        let vaultNote = '';
+        try { vaultNote = (await API.getSignupStatus()).vault_message || ''; } catch { /* no note */ }
+
         if (this._stale(_rt)) return;
         this._setContent(`
             <div class="login-screen">
                 <div class="login-card">
                     <h2>PawPoller</h2>
+                    ${vaultNote ? `<p class="login-vault-note" role="status">${Utils.escapeHtml(vaultNote)}</p>` : ''}
                     <p style="color:var(--text-muted);margin-bottom:20px;font-size:13px">Sign in to access your dashboard.</p>
                     <div class="login-field">
                         <label for="dash-login-username">Username or email</label>
@@ -7200,6 +7216,125 @@ const App = {
             }
             close();
         }));
+    },
+
+    /* ── BGSTART (spec 096): keep running in the background? ─────────────────
+     * Asked once per computer, after an update or a new install's set-up. The server decides (GET ask); this only
+     * asks, at most once a session, never over another pop-up. Saving or closing records the answer; Not now and
+     * Escape ask again next session. */
+    async _maybeShowBgStart() {
+        // What's new decides first: both fetch at once, and the question must never open underneath it.
+        try { await this._whatsNewDone; } catch (e) { /* What's new's own problem */ }
+        if (this._bgAskDone || this._techPromptOpen) return;
+        if (!this._noOtherDialog()) return;
+        this._bgAskDone = true;   // one fetch a session, even if it fails
+        let st;
+        try { st = await API.getBackgroundStart(); } catch (e) { return; }
+        if (!st || !st.ask || !this._noOtherDialog()) { if (st && st.ask) this._bgAskDone = false; return; }
+        this._showBgStartModal(st);
+    },
+
+    _showBgStartModal(st) {
+        const win = /Windows/i.test(navigator.userAgent || '');
+        const where = win
+            ? 'by the clock at the bottom of the screen (it may be behind the small ^ arrow)'
+            : 'in the top or bottom bar of your screen, where your other running apps show';
+        const keep = st.tray
+            ? `<label class="bg-ask-choice"><input type="checkbox" id="bg-ask-keep" checked>
+                   <span><b>Keep running in the background when I close the window</b><br>
+                   Closing the window leaves PawPoller running, with only its icon showing ${where}.</span></label>`
+            : `<p class="bg-ask-note">Keeping PawPoller running after you close its window isn't available on this
+                   computer: it has no place for PawPoller's icon. Closing the window quits it, as now.</p>`;
+        const signin = st.autostart
+            ? `<label class="bg-ask-choice"><input type="checkbox" id="bg-ask-signin" checked>
+                   <span><b>Open PawPoller when I sign in to this computer, in the background</b><br>
+                   ${st.tray ? 'It starts with only its icon showing, no window.' : 'It starts with no window. Open PawPoller as usual to see it.'}</span></label>`
+            : '';
+        let ov = document.getElementById('bgask-ov');
+        if (!ov) { ov = document.createElement('div'); ov.id = 'bgask-ov'; ov.className = 'wn-ov'; document.body.appendChild(ov); }
+        ov.innerHTML = `
+            <div class="wn-modal bg-ask" role="dialog" aria-modal="true" aria-labelledby="bg-ask-title" aria-describedby="bg-ask-why">
+                <div class="wn-top">
+                    <h2 id="bg-ask-title" tabindex="-1">Keep PawPoller running?</h2>
+                    <button class="wn-x" type="button" aria-label="Close without changing anything" aria-disabled="true">×</button>
+                </div>
+                <div class="wn-scroll">
+                    <p id="bg-ask-why">PawPoller only checks your sites and sends scheduled posts while it is running. If it's
+                    closed, or the computer was asleep, posts wait until it runs again; then any that came due go out.</p>
+                    ${keep}
+                    ${signin}
+                    <p class="bg-ask-small">${st.tray
+                        ? 'While it runs in the background it keeps checking your sites and sending scheduled posts. To stop it fully, ' + (win ? 'right-click' : 'click') + ' its icon and choose <b>Quit</b>.'
+                        : 'It checks your sites and sends scheduled posts while it is running. Closing its window quits it.'}
+                    You can change ${st.tray && st.autostart ? 'both of these' : 'this'} any time in Settings → General.</p>
+                    <p class="bg-ask-wait" id="bg-ask-wait" aria-live="polite">The buttons work in a moment.</p>
+                    <p class="bg-ask-err" id="bg-ask-err" role="alert"></p>
+                </div>
+                <div class="wn-foot bg-ask-foot">
+                    <button class="btn bg-ask-btn" type="button" data-bg="later" aria-disabled="true">Not now</button>
+                    <button class="btn btn-primary bg-ask-btn" type="button" data-bg="save" aria-disabled="true">Save</button>
+                </div>
+            </div>`;
+        ov.classList.add('open');
+        this._techPromptOpen = true;            // the other prompts wait while this is open
+        const modal = ov.querySelector('.bg-ask');
+        const before = document.activeElement;
+        // FR-SEC-011: nothing answers it for about a second, so a click or Escape meant for the pop-up before it
+        // (What's new) can't. The buttons are shown, marked aria-disabled, and the wait is announced.
+        let ready = false;
+        const btns = [...ov.querySelectorAll('[aria-disabled]')];
+        setTimeout(() => {
+            ready = true;
+            btns.forEach(b => b.removeAttribute('aria-disabled'));
+            const w = ov.querySelector('#bg-ask-wait');
+            if (w) w.textContent = '';
+        }, 1000);
+        const close = () => {
+            ov.classList.remove('open');
+            this._techPromptOpen = false;
+            document.removeEventListener('keydown', onKey, true);
+            if (before && typeof before.focus === 'function') before.focus();
+        };
+        const onKey = (e) => {
+            if (e.key === 'Escape') { e.preventDefault(); if (ready) close(); return; }   // not now: nothing saved
+            if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT') { e.preventDefault(); return; }   // Enter never saves
+            if (e.key === 'Tab') {                 // keep focus inside the question
+                const f = [...modal.querySelectorAll('button, input, [tabindex="0"]')].filter(el => el.offsetParent !== null);
+                if (!f.length) return;
+                const first = f[0], last = f[f.length - 1];
+                if (e.shiftKey && (document.activeElement === first || document.activeElement === modal.querySelector('#bg-ask-title'))) { e.preventDefault(); last.focus(); }
+                else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+            }
+        };
+        document.addEventListener('keydown', onKey, true);
+        ov.querySelector('#bg-ask-title').focus();   // focus the question, never a choice
+        const answer = async (body) => {
+            ov.querySelectorAll('.bg-ask-btn, .wn-x').forEach(b => { b.disabled = true; });
+            try {
+                const out = await API.answerBackgroundStart(body);
+                if (out && out.signin_error) {
+                    ov.querySelector('#bg-ask-err').textContent = out.signin_error;   // the other choice is saved
+                    ov.querySelectorAll('.bg-ask-btn, .wn-x').forEach(b => { b.disabled = false; });
+                    ov.querySelector('[data-bg="save"]').hidden = true;
+                    ov.querySelector('[data-bg="later"]').textContent = 'Close';
+                    ov.querySelector('[data-bg="later"]').dataset.bg = 'done';
+                    return;
+                }
+                if (body.action === 'save' && window.Utils && Utils.showToast) Utils.showToast('Saved. You can change this in Settings → General.');
+            } catch (e) {
+                if (window.Utils && Utils.showToast) Utils.showToast(API.errorDetail(e) || "Couldn't save that.", 'error');
+            }
+            close();
+        };
+        ov.querySelector('.wn-x').addEventListener('click', () => { if (ready) answer({ action: 'close' }); });
+        ov.querySelector('.bg-ask-foot').addEventListener('click', (e) => {
+            const b = e.target.closest('[data-bg]');
+            if (!b || !ready || b.disabled) return;
+            if (b.dataset.bg === 'later' || b.dataset.bg === 'done') { close(); return; }
+            const keepBox = ov.querySelector('#bg-ask-keep'), signBox = ov.querySelector('#bg-ask-signin');
+            answer({ action: 'save', keep_running: keepBox ? keepBox.checked : !!st.keep_running,
+                     open_at_signin: signBox ? signBox.checked : !!st.open_at_signin });
+        });
     },
 
     _showTechPromptModal(p) {
@@ -17017,8 +17152,8 @@ const App = {
                     ${_isServer ? '' : `
                     <div class="settings-row">
                         <div>
-                            <span class="settings-label">Minimize to system tray on close</span>
-                            <div style="font-size:11px;color:var(--text-muted);margin-top:2px">Hide to tray instead of quitting — poller keeps running</div>
+                            <span class="settings-label">Keep running in the background when closed</span>
+                            <div style="font-size:11px;color:var(--text-muted);margin-top:2px">PawPoller keeps checking and posting from its tray icon. Quit from the icon to stop it.</div>
                         </div>
                         <label class="toggle-switch">
                             <input type="checkbox" id="pref-tray" ${prefs.minimize_to_tray ? 'checked' : ''}>
@@ -17027,8 +17162,8 @@ const App = {
                     </div>
                     <div class="settings-row">
                         <div>
-                            <span class="settings-label">Start with Windows</span>
-                            <div style="font-size:11px;color:var(--text-muted);margin-top:2px">Launch automatically when you log in</div>
+                            <span class="settings-label">Open when you sign in, in the background</span>
+                            <div style="font-size:11px;color:var(--text-muted);margin-top:2px">Starts with no window when you sign in to this computer. To see it, open PawPoller again or use its tray icon</div>
                         </div>
                         <label class="toggle-switch">
                             <input type="checkbox" id="pref-startup" ${prefs.run_on_startup ? 'checked' : ''}>
@@ -17476,7 +17611,7 @@ const App = {
                             <span>Enable posting</span>
                             <input type="checkbox" id="posting-enabled-toggle" ${postingSettings.posting_enabled ? 'checked' : ''}>
                         </label>
-                        <p style="font-size:12px;color:var(--text-muted);margin:2px 0 0">The master on/off for story, artwork and post publishing.</p>
+                        <p style="font-size:12px;color:var(--text-muted);margin:2px 0 0">The master on/off for story, artwork and post publishing. While it's off nothing is sent, by hand or on a schedule; scheduled posts wait until it's on.</p>
                     </div>
                     <div class="settings-row" style="flex-direction:column;align-items:stretch;gap:8px;margin-top:12px">
                         <label style="font-size:13px;color:var(--text-muted)">Default Rating</label>
@@ -17586,10 +17721,10 @@ const App = {
                         before anything is deleted.
                     </div>
                     <div style="margin-top:12px">
-                        <button class="btn" id="uninstall-btn"
+                        ${_isServer ? '<span style="font-size:12px;color:var(--text-muted)">This is a server: remove it where it runs (see the self-hosting guide).</span>' : `<button class="btn" id="uninstall-btn"
                                 style="background:#a44;color:#fff;border-color:#a44">
                             Uninstall PawPoller…
-                        </button>
+                        </button>`}
                     </div>
                     </div>
                 </details>
@@ -17842,11 +17977,7 @@ const App = {
                 <div class="settings-section">
                     <h3>Application Logs</h3>
                     <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
-                        <select id="log-file-select" class="filter-select" style="max-width:160px">
-                            <option value="server">server.log</option>
-                            <option value="polling">polling.log</option>
-                            <option value="app">app.log</option>
-                        </select>
+                        <select id="log-file-select" class="filter-select" style="max-width:160px" aria-label="Log file" hidden></select>
                         <select id="log-lines-select" class="filter-select" style="max-width:130px">
                             <option value="100">Last 100 lines</option>
                             <option value="200" selected>Last 200 lines</option>
@@ -17855,6 +17986,7 @@ const App = {
                         </select>
                         <button class="btn btn-secondary" id="log-refresh-btn" style="padding:4px 12px;font-size:12px">Refresh</button>
                         <button class="btn btn-secondary" id="log-copy-btn" style="padding:4px 12px;font-size:12px" title="Copy visible log lines to clipboard">Copy</button>
+                        ${_isServer ? '' : '<button class="btn btn-secondary" id="log-folder-btn" style="padding:4px 12px;font-size:12px" title="Show the logs folder, to attach a log to a bug report">Open logs folder</button>'}
                         <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--text-muted);margin-left:auto">
                             <input type="checkbox" id="log-auto-scroll" checked> Auto-scroll
                         </label>
@@ -19761,6 +19893,10 @@ const App = {
 
             // Log tab event handlers
             document.getElementById('log-refresh-btn')?.addEventListener('click', () => this._loadLogs());
+            document.getElementById('log-folder-btn')?.addEventListener('click', async () => {
+                const info = document.getElementById('log-info');
+                try { await API.openLogsFolder(); } catch (err) { if (info) info.textContent = API.errorDetail(err) || "The folder didn't open."; }
+            });
             document.getElementById('log-file-select')?.addEventListener('change', () => this._loadLogs());
             document.getElementById('log-lines-select')?.addEventListener('change', () => this._loadLogs());
             document.getElementById('log-copy-btn')?.addEventListener('click', async (e) => {
@@ -19951,7 +20087,7 @@ const App = {
                     await API.savePreferences({ minimize_to_tray: e.target.checked });
                 } catch (err) {
                     e.target.checked = !e.target.checked;
-                    alert('Failed to save preference: ' + err.message);
+                    if (window.Utils && Utils.showToast) Utils.showToast(API.errorDetail(err) || "Couldn't save that.", 'error');
                 }
             });
 
@@ -19979,10 +20115,11 @@ const App = {
 
             document.getElementById('pref-startup')?.addEventListener('change', async (e) => {
                 try {
-                    await API.savePreferences({ run_on_startup: e.target.checked });
+                    await API.post('/api/settings/preferences', { run_on_startup: e.target.checked }, { quiet: [400] });
                 } catch (err) {
+                    // BGSTART (FR-014): the switch shows the truth, and the reason is in plain words.
                     e.target.checked = !e.target.checked;
-                    alert('Failed to save preference: ' + err.message);
+                    if (window.Utils && Utils.showToast) Utils.showToast(API.errorDetail(err) || "Couldn't change that.", 'error');
                 }
             });
 

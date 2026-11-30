@@ -256,6 +256,10 @@ def _resolve_source_dir(extract_dir: Path, exe_name: str) -> Path:
         raise RuntimeError(
             f"Update payload missing {exe_name} at its root ({source}); "
             f"aborting to avoid corrupting the install.")
+    if not (source / "_internal").is_dir():     # UPDMIRSCOPE: the mirror is of _internal; a new exe alone breaks it
+        raise RuntimeError(
+            f"Update payload missing _internal beside {exe_name} ({source}); "
+            f"aborting to avoid corrupting the install.")
     return source
 
 
@@ -267,34 +271,70 @@ def _resolve_source_dir(extract_dir: Path, exe_name: str) -> Path:
 _UPDATE_EXIT_GRACE_SECONDS = 5
 
 
-def _build_update_bat(source_dir, app_dir, exe_name: str) -> str:
+def _build_update_bat(source_dir, app_dir, exe_name: str, signin: bool = False) -> str:
     """The self-update batch script (Windows). The running .exe can't overwrite
     itself, so this detached script:
       1. `timeout` — waits _UPDATE_EXIT_GRACE_SECONDS for this process to exit
          and release the file locks on its own .exe and DLLs.
-      2. `robocopy /MIR` — mirrors the extracted update onto the install dir,
-         replacing all files (and purging removed ones).
-      3. `/XD data logs` — SAFETY: never touches the user's database/config/logs.
-         `/XF unins000.*` — keeps a Setup copy's Inno uninstaller, which the zip doesn't carry: before
-         4.92.5 /MIR purged it on the first update, breaking Apps & features → Uninstall (UPDUNINS).
-      4. `start` — relaunches the updated .exe.
+      2. `robocopy /MIR` of `_internal` only — PawPoller's own folder is made identical to the release (files
+         a release dropped are purged there). UPDMIRSCOPE (4.93.0): it used to /MIR the whole install folder,
+         and the zip is flat, so a copy unzipped straight into a busy folder (Downloads) had every other file
+         there deleted by its first update.
+      3. A plain copy of the rest of the release (`PawPoller.exe`; `/E` for any other folder a release adds):
+         nothing is deleted. `/XD data logs` — SAFETY: never touches the user's database/config/logs. A Setup
+         copy's Inno uninstaller (`unins000.*`, not in the zip) is left alone because nothing is mirrored
+         there any more (UPDUNINS, 4.92.5).
+      4. `start` — relaunches the updated .exe (with `--signin-start` after a start at sign-in: BGSTART, so the
+         new build opens unseen too).
       5. `del "%~f0"` — the script deletes itself.
     /R:2 /W:2 bounds robocopy's retries (its default is /R:1000000 /W:30, which
     would hang the updater forever on a single AV-locked file)."""
     return f"""@echo off
 timeout /t {_UPDATE_EXIT_GRACE_SECONDS} /nobreak > nul
-robocopy "{source_dir}" "{app_dir}" /MIR /XD data logs /XF unins000.* /R:2 /W:2 /NP
-start "" "{app_dir}\\{exe_name}"
+robocopy "{source_dir}\\_internal" "{app_dir}\\_internal" /MIR /R:2 /W:2 /NP
+robocopy "{source_dir}" "{app_dir}" /E /XD _internal data logs /R:2 /W:2 /NP
+start "" "{app_dir}\\{exe_name}"{" " + config.SIGNIN_ARG if signin else ""}
 del "%~f0"
 """
 
 
-def apply_update(zip_path: Path) -> None:
+def self_update_blocker(app_dir: Path | None = None) -> str | None:
+    """Why this Windows copy must not replace its own files, in words for the person, or None (4.93.0).
+
+    The update replaces PawPoller's files in its folder (before 4.93.0 it mirrored the whole folder, which
+    deleted whatever else was in it; now only `_internal` is mirrored, UPDMIRSCOPE). Still refused:
+      - DRIVEROOTUPD: at a drive root (`E:\\`) that is the drive's other files. Today the line happens to fail
+        (robocopy reads `"E:\\"` as an escaped quote, exit 16), so don't "fix" the quoting: refuse here.
+      - ALLUSERSUPD: an all-users copy lives in Program Files, which the person can't write. robocopy then gets
+        "Access is denied", changes nothing, still exits 0, and the old version relaunches as if updated.
+    With no `app_dir`, it checks the running copy, and only on frozen Windows (elsewhere this doesn't apply)."""
+    if app_dir is None:
+        if sys.platform != "win32" or not getattr(sys, "frozen", False):
+            return None
+        app_dir = Path(sys.executable).parent
+    app_dir = Path(app_dir)
+    if app_dir.parent == app_dir:
+        return (f"PawPoller is at the top of a drive ({app_dir}), and an update replaces everything in its folder, "
+                "so it would delete that drive's other files. Move PawPoller into a folder of its own, then update.")
+    probe = app_dir / f".pp_update_probe_{os.getpid()}"
+    try:
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError:
+        return ("PawPoller can't change its own files here (it was probably installed for all users), so it "
+                "can't update itself. Get the latest Setup from https://pawpoller.com/download and run it: "
+                "your data is kept.")
+    return None
+
+
+def apply_update(zip_path: Path, signin: bool = False) -> None:
     """Apply the downloaded update.
 
     Windows: extract the zip + write a batch script that mirrors the
     extracted tree into the install dir and restarts.
     Linux: hand off to _apply_update_linux (in-place AppImage replace).
+    *signin* (BGSTART): this is a start at sign-in, so the script runs with its console hidden and relaunches the
+    new build with ``--signin-start``.
     """
     # Auto-update only works in frozen (PyInstaller) builds because:
     # 1. In dev, files are spread across source directories and venvs — robocopy
@@ -308,8 +348,13 @@ def apply_update(zip_path: Path) -> None:
     # Linux: the "zip_path" is actually the AppImage file (download_update
     # writes whatever the asset is — see _pick_update_asset).
     if sys.platform.startswith("linux"):
-        _apply_update_linux(zip_path)
+        _apply_update_linux(zip_path, signin)
         return
+
+    app_dir = Path(sys.executable).parent
+    reason = self_update_blocker(app_dir)
+    if reason:
+        raise RuntimeError(reason)
 
     # Extract the downloaded ZIP into a sibling "extracted" folder inside temp.
     # Validate all paths before extraction to prevent Zip Slip attacks
@@ -322,13 +367,12 @@ def apply_update(zip_path: Path) -> None:
                 raise RuntimeError(f"Zip Slip detected: {member} escapes extract directory")
         zf.extractall(extract_dir)
 
-    app_dir = Path(sys.executable).parent
     exe_name = Path(sys.executable).name
 
     source_dir = _resolve_source_dir(extract_dir, exe_name)
 
     bat_path = zip_path.parent / "_update.bat"
-    bat_path.write_text(_build_update_bat(source_dir, app_dir, exe_name), encoding="utf-8")
+    bat_path.write_text(_build_update_bat(source_dir, app_dir, exe_name, signin), encoding="utf-8")
     logger.info("Update script written to %s", bat_path)
 
     # os.startfile launches the .bat asynchronously (detached from this process).
@@ -336,7 +380,9 @@ def apply_update(zip_path: Path) -> None:
     # within that window to release the lock on its own .exe/DLLs — otherwise
     # robocopy hits the running, locked exe and only partial-copies (the 3.0.0
     # in-app-update incident). routes/api.py::apply_update schedules that exit.
-    os.startfile(str(bat_path))
+    # BGSTART: hidden (0 = SW_HIDE) after a start at sign-in. Still a console, just not shown, so `timeout` waits
+    # as before (a CREATE_NO_WINDOW or detached launch was not tried: no console input can end the wait early).
+    os.startfile(str(bat_path), show_cmd=0 if signin else 1)   # 1 = SW_SHOWNORMAL, os.startfile's default
 
 
 def spawn_relauncher() -> None:
@@ -381,7 +427,7 @@ def spawn_relauncher() -> None:
         # FILE, which is what must be re-executed — relaunching the inner binary would
         # start it outside its own mount, without the runtime that put it there. And the
         # script goes somewhere writable, since the install directory is not.
-        _appimage = os.environ.get("APPIMAGE")
+        _appimage = config.appimage_path()   # BGSTART (R10): never an $APPIMAGE inherited from another app
         _target = Path(_appimage) if _appimage else exe
         _dir = exe.parent
         if _appimage or not os.access(_dir, os.W_OK):
@@ -457,7 +503,7 @@ def _pick_update_asset(assets: list) -> str | None:
     return None
 
 
-def _apply_update_linux(appimage_path: Path) -> None:
+def _apply_update_linux(appimage_path: Path, signin: bool = False) -> None:
     """In-place replace the running AppImage with the downloaded one.
 
     AppImage's standard `APPIMAGE` env var carries the absolute path of
@@ -467,7 +513,7 @@ def _apply_update_linux(appimage_path: Path) -> None:
     Spawns a detached shell script so the running process can exit
     cleanly before the move; the script then runs the new AppImage.
     """
-    current = os.environ.get("APPIMAGE")
+    current = config.appimage_path()   # BGSTART (R10): only the AppImage this copy runs from
     if not current:
         raise RuntimeError(
             "Cannot find APPIMAGE env var — auto-update only works when "
@@ -490,7 +536,7 @@ set -e
 sleep 2
 mv -f -- {_new} {_cur}
 chmod +x -- {_cur}
-exec {_cur}
+exec {_cur}{" " + config.SIGNIN_ARG if signin else ""}
 """
     script_path.write_text(script_content, encoding="utf-8")
     script_path.chmod(0o755)

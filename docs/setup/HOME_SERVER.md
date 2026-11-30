@@ -16,8 +16,8 @@ for PawPoller to work.
 - [ ] The computer is one you can install things on (you know its administrator password).
 - [ ] You're happy to leave it switched on, or at least not asleep, most of the time.
 - [ ] If the PawPoller **desktop app** is already installed on this computer, quit it (right-click
-  its icon by the clock → **Quit**) and turn off its **Start with Windows** setting. The desktop
-  app and the server can't both use the same connection. Want to keep both? See
+  its icon by the clock → **Quit**) and turn off its **Open when you sign in, in the background**
+  setting (Settings → General). The desktop app and the server can't both use the same connection. Want to keep both? See
   [Using the desktop app as well](#extra-you-already-use-the-desktop-app) first.
 
 The steps below are for **Windows**. On a Mac or Linux, see

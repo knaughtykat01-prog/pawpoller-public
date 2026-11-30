@@ -124,7 +124,7 @@ def test_publish_post_records_a_publication_row(db_conn):
     # End-to-end publisher path: create → publish (fails, not connected) →
     # a failed post_publications row is written (proves the DB record path).
     pid = q.create_post(db_conn, body="hello", now="t0")
-    results = asyncio.run(post_publisher.publish_post(pid, ["bsky"], {}, {}))
+    results = asyncio.run(post_publisher.publish_post(pid, ["bsky"], {}, {"posting_enabled": True}))
     assert results and results[0]["success"] is False
     pubs = q.get_post_publications(db_conn, pid)
     assert len(pubs) == 1

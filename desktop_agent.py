@@ -104,6 +104,8 @@ def server_tag(server: str) -> str:
 
 
 def _vault_cipher():
+    """The install's vault key as a cipher. Raises config.VaultLocked while the vault can't be opened (BGSTART):
+    queued sign-ins then wait, sealed, instead of being opened with a wrong key and dropped."""
     from cryptography.fernet import Fernet
     return Fernet(config._get_vault_key())
 
@@ -122,10 +124,13 @@ class Queue:
         self._cipher = cipher
         self._items: list[dict] = self._load()
         if any(i.get("kind") in SECRET_KINDS and "enc" not in (i.get("payload") or {}) for i in self._items):
-            for i in self._items:
-                if i.get("kind") in SECRET_KINDS and "enc" not in (i.get("payload") or {}):
-                    i["payload"] = self._seal(i.get("payload") or {})
-            self._save()
+            try:
+                for i in self._items:
+                    if i.get("kind") in SECRET_KINDS and "enc" not in (i.get("payload") or {}):
+                        i["payload"] = self._seal(i.get("payload") or {})
+                self._save()
+            except config.VaultLocked:
+                self._items = self._load()   # BGSTART: re-sealed on a later load, once the vault opens
 
     def _c(self):
         if self._cipher is None:
@@ -140,7 +145,12 @@ class Queue:
         p = item.get("payload") or {}
         if "enc" in p:
             try:
-                out["payload"] = json.loads(self._c().decrypt(p["enc"].encode()))
+                cipher = self._c()
+            except config.VaultLocked:
+                out["payload"], out["locked"] = {}, True   # BGSTART: kept as it is; the drains skip it
+                return out
+            try:
+                out["payload"] = json.loads(cipher.decrypt(p["enc"].encode()))
             except Exception:
                 out["payload"] = {}          # a key that changed: the item can't be sent, drain drops it
         return out
@@ -365,6 +375,8 @@ class Agent:
         for item in [i for i in self.queue.due(now) if Queue._yours(i, self.server_url)][:max_items]:
             if self._stop.is_set():
                 break                           # 072: a change of server stops this pass between items
+            if item.get("locked"):
+                continue                        # BGSTART: the vault is locked; the item waits, sealed
             if item["kind"] == "cookies":
                 ok, err = self.send_cookies(item["payload"])
             elif item["kind"] == "upload":
@@ -743,6 +755,8 @@ class HelperSender:
         now = time.time() if now is None else now
         sent = 0
         for item in self.queue.pending():
+            if item.get("locked"):
+                continue                     # BGSTART: can't read its expiry while the vault is locked; it waits
             p = item.get("payload") or {}
             if now >= float(p.get("expires_at") or 0) or not p.get("server"):
                 self.queue.remove(item["id"])
@@ -789,6 +803,8 @@ class HelperSender:
 # shown except its version, cleaned.
 
 MSG_CS_EMPTY_ADDRESS = "Type your PawPoller's address."
+MSG_CS_LOCKED = ("PawPoller can't open your saved logins yet (your keyring is locked), so the server can't be "
+                 "changed now. Unlock it and try again.")
 MSG_CS_EMPTY_KEY = "Paste the API key you made on that server."
 MSG_CS_BAD_ADDRESS = "That doesn't look like a web address. It should start with https:// and have no spaces."
 MSG_CS_USERINFO = "Leave out any name or password before an @ in the address."
@@ -1017,6 +1033,35 @@ class Connection:
             self.offline_nonce = secrets.token_urlsafe(24)
             return unbound_page(self.offline_nonce)
 
+    def locked_html(self) -> str:
+        """BGSTART: the server's key is in a vault that can't be opened yet. Nothing is sent; no buttons."""
+        with self._nav_lock:
+            self.offline_nonce = ""
+            return locked_page()
+
+    def unlocked(self, url: str, key: str) -> None:
+        """BGSTART: the vault opened after a locked start. The saved address and its key (worked out again by the
+        caller with connect_target, so an override address never gets the saved key) take over the window."""
+        if self.agent is not None:
+            return
+        url = (url or "").rstrip("/")
+        if not (url and key):
+            with self._nav_lock:
+                self.current_url = url or self.current_url
+                self._call(self._load_html, self.unbound_html())
+            return
+        agent = self._make_agent(url, key, self.queue)
+        agent.start()
+        reachable = agent.server_reachable()
+        with self._nav_lock:
+            self.agent, self.current_url, self._saved_key = agent, url, key
+            if reachable:
+                self.show_server()
+            else:
+                self._call(self._load_html, self.offline_html())
+        if not reachable:
+            agent.when_reachable(lambda: self.reach_callback(agent))
+
     def show_server(self) -> None:
         with self._nav_lock:
             self.offline_nonce = ""
@@ -1139,6 +1184,8 @@ class Connection:
     def cs_check(self, nonce=None, address=None):
         if not self._nonce_ok(nonce, self.form_nonce):
             return {"ok": False, "message": MSG_CS_STALE}
+        if config.vault_locked():
+            return {"ok": False, "message": MSG_CS_LOCKED}   # BGSTART: 072's same-key guard needs the saved key
         if not self._busy.acquire(blocking=False):
             return {"ok": False, "message": MSG_CS_BUSY}
         try:
@@ -1166,6 +1213,8 @@ class Connection:
     def cs_connect(self, nonce=None, key=None, send_waiting=True):
         if not self._nonce_ok(nonce, self.form_nonce):
             return {"ok": False, "message": MSG_CS_STALE}
+        if config.vault_locked():      # unreadable is allowed: saving sets the old vault aside (4.44.2)
+            return {"ok": False, "message": MSG_CS_LOCKED}
         if not self._busy.acquire(blocking=False):
             return {"ok": False, "message": MSG_CS_BUSY}
         try:
@@ -1300,6 +1349,14 @@ def unbound_page(nonce: str) -> str:
                        "<p>This app was started with a server address it has no key for, so it hasn't "
                        "contacted it.</p><p>Choose <b>Change server…</b> and give it your PawPoller's "
                        f"address and an API key made there.</p>{button}", script)
+
+
+def locked_page() -> str:
+    """BGSTART: a connected desktop whose saved key is in a vault that can't be opened yet."""
+    return _local_page("<h1>Waiting for your keyring</h1>"
+                       "<p>PawPoller can't open your saved logins yet, so it hasn't contacted your server.</p>"
+                       "<p>Unlock your computer's keyring (it may be asking you now). PawPoller keeps trying "
+                       "and opens your server by itself once it can.</p>")
 
 
 def switching_page() -> str:

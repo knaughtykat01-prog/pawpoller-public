@@ -81,6 +81,18 @@ def test_every_module_page_that_loads_then_paints_is_guarded():
     assert bad == []
 
 
+def test_a_load_error_is_not_written_into_a_box_that_is_gone():
+    """FECRASHSTACK: a load that failed after the person had moved on wrote its error into a box
+    that was no longer there (TypeError: Cannot set properties of null). A catch checks the route
+    token, or that the box is still there, before writing."""
+    bad = []
+    for f in _Path("frontend/js").glob("*.js"):
+        text = f.read_text(encoding="utf-8")
+        for m in _re.finditer(r"\} catch \(\w*\) \{\n\s*document\.getElementById\('([\w-]+)'\)\.innerHTML\s*=", text):
+            bad.append(f"{f.name}:#{m.group(1)}")
+    assert bad == []
+
+
 def test_a_detail_page_does_not_adopt_a_stale_items_data():
     """Story A -> B quickly: A's slower fetch set this._data = A under B's address,
     so a save could act on the wrong story. The check comes BEFORE the adopt."""

@@ -164,11 +164,12 @@ def _with_splash(work: Callable[[Callable[[str, int], None]], None], title: str)
 # ── the gate ─────────────────────────────────────────────────────────────────
 
 def run(settings: dict | None = None, *, checker=None, downloader=None, applier=None,
-        exit_fn=sys.exit, timeout: float = CHECK_TIMEOUT) -> str:
+        exit_fn=sys.exit, timeout: float = CHECK_TIMEOUT, signin: bool = False) -> str:
     """Run the gate. Returns what happened, for the log and the tests:
     ``off:<reason>`` · ``timeout`` · ``none`` · ``skip`` · ``failed:<reason>`` ·
     ``applied`` (after which the process has been asked to exit so the swap
-    script can relaunch the new build)."""
+    script can relaunch the new build). *signin* (BGSTART): a start at sign-in updates with no splash, and the
+    new build is relaunched as a sign-in start, so no window shows."""
     s = settings if settings is not None else config.get_settings()
     ok, why = enabled(s)
     if not ok:
@@ -188,11 +189,14 @@ def run(settings: dict | None = None, *, checker=None, downloader=None, applier=
         report(f"Updating PawPoller {current} → {latest}", 8)
         path = (downloader or updater.download_update)(info["download_url"])
         report("Installing…", 78)
-        (applier or updater.apply_update)(path)
+        (applier or updater.apply_update)(path, **({"signin": True} if signin else {}))
         report("Restarting…", 100)
 
     try:
-        _with_splash(work, title=f"PawPoller {latest}")
+        if signin:
+            work(lambda *_a: None)
+        else:
+            _with_splash(work, title=f"PawPoller {latest}")
     except Exception as e:
         logger.warning("Startup update failed — starting the installed version instead: %s", e)
         return f"failed:{e}"

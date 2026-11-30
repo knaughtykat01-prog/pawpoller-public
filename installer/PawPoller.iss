@@ -76,7 +76,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon";  Description: "Create a &desktop shortcut";                 GroupDescription: "Additional shortcuts:"; Flags: unchecked
-Name: "startupicon";  Description: "Launch {#MyAppName} when Windows starts";    GroupDescription: "Run on login:";         Flags: unchecked
+; BGSTART (spec 096): no "Launch when Windows starts" tick box. PawPoller asks once after set-up, and re-running
+; Setup used to write the entry back after the person had turned it off in the app.
 
 [Files]
 ; PyInstaller produces dist/PawPoller/ as a folder with PawPoller.exe
@@ -94,14 +95,13 @@ Name: "{autoprograms}\Reset {#MyAppName} password"; Filename: "{app}\{#MyAppExeN
 Name: "{autoprograms}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Registry]
-; HKCU\...\Run entry for autostart. Only written when the user ticks
-; the startupicon task. Uses HKCU (current user) so no admin needed
-; even on system-wide installs.
+; BGSTART (spec 096): Setup never writes the open-at-sign-in entry (the app does, when asked). These two lines
+; write nothing (ValueType none, dontcreatekey) and only make the uninstaller remove the entry and the system's
+; own on/off flag for it, however they were made.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
-    ValueType: string; ValueName: "{#MyAppName}"; \
-    ValueData: """{app}\{#MyAppExeName}"""; \
-    Tasks: startupicon; \
-    Flags: uninsdeletevalue
+    ValueType: none; ValueName: "{#MyAppName}"; Flags: uninsdeletevalue dontcreatekey
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; \
+    ValueType: none; ValueName: "{#MyAppName}"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
 ; Tick-on-finish to launch the app right after install. nowait so the

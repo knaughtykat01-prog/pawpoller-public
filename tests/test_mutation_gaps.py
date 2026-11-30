@@ -235,22 +235,28 @@ def _no_operator_key(monkeypatch, keyring_get):
     return config, store
 
 
-def test_vault_key_source_names_each_store(monkeypatch):
+def test_vault_key_source_names_each_store(monkeypatch, tmp_path):
+    """BGSTART: never asks the keyring; the remembered source once a key opened the vault, else the intent."""
     config, _ = _no_operator_key(monkeypatch, lambda store: "a-key")
-    assert config.vault_key_source() == "keyring"
-    config, _ = _no_operator_key(monkeypatch, lambda store: None)
-    assert config.vault_key_source() == "keyring"          # empty keyring: the key will be made there
-
-    def broken(store):
-        raise RuntimeError("no keyring backend")
-    config, _ = _no_operator_key(monkeypatch, broken)
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    assert config.vault_key_source() == "keyring"          # nothing yet: a new key would go in the keyring
+    (tmp_path / ".vault_key").write_bytes(b"k")
     assert config.vault_key_source() == "dotfile"
+    (tmp_path / ".vault_key").unlink()
+    monkeypatch.setattr(config, "_keyring_state", "no_backend")
+    assert config.vault_key_source() == "dotfile"
+    monkeypatch.setattr(config, "_vault_key_source", "keyring")
+    assert config.vault_key_source() == "keyring"
 
 
-def test_a_keyring_key_is_made_once_and_reused(monkeypatch):
+def test_a_keyring_key_is_made_once_and_reused(monkeypatch, tmp_path):
     config, store = _no_operator_key(monkeypatch, lambda store: store.get("key"))
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    config.start_keyring_ask()
+    assert config._keyring_done.wait(5) and config._keyring_state == "answered"
     first = config._get_vault_key()
     assert store["key"].encode() == first == config._get_vault_key()
+    assert not (tmp_path / ".vault_key").exists()
 
 
 def test_the_dotfile_key_is_made_once_and_reused(monkeypatch, tmp_path):
@@ -270,11 +276,14 @@ def test_a_vault_read_again_after_a_failure_is_never_set_aside(monkeypatch):
     from cryptography.fernet import Fernet
     config.save_settings({"fa_cookie_a": "secret-a"})
     assert json.loads(config.VAULT_PATH.read_text(encoding="utf-8"))["version"] == 1
-    good = config._get_vault_key()
-    monkeypatch.setattr(config, "_get_vault_key", lambda: Fernet.generate_key())
-    assert config._decrypt_vault() == {} and config._vault_unreadable
-    monkeypatch.setattr(config, "_get_vault_key", lambda: good)
-    assert config._decrypt_vault()["fa_cookie_a"] == "secret-a" and not config._vault_unreadable
+    good = config._vault_key
+    monkeypatch.setenv("PAWPOLLER_VAULT_KEY", Fernet.generate_key().decode())
+    monkeypatch.setattr(config, "_vault_key", None)
+    with config._settings_lock:
+        assert config._decrypt_vault() == {} and config._vault_unreadable
+    monkeypatch.setenv("PAWPOLLER_VAULT_KEY", good.decode())
+    with config._settings_lock:
+        assert config._decrypt_vault()["fa_cookie_a"] == "secret-a" and not config._vault_unreadable
     config.save_settings({"theme": "dark"})
     assert not list(config.VAULT_PATH.parent.glob(config.VAULT_PATH.name + ".unreadable-*"))
     assert config.get_settings()["fa_cookie_a"] == "secret-a"

@@ -250,8 +250,13 @@ async def publish_journal(post: dict, platform: str, account_id: int | None, set
 
 async def edit_journal(post: dict, pub: dict, settings: dict | None = None) -> dict:
     """Re-send the whole journal to one site where it's already posted (US3)."""
+    from posting.manager import posting_off
     platform = pub["platform"]
     result = _base_result(platform, pub.get("account_id"))
+    off = posting_off(settings)
+    if off:
+        result["error"] = off
+        return result
     if platform in COPY_SITES:               # FA's form needs a CAPTCHA: the person updates it there
         why = f"Update it on {label(platform)} yourself — its journal form needs a CAPTCHA"
         result.update(skipped=True, error=why, reason=why)
@@ -274,8 +279,13 @@ async def edit_journal(post: dict, pub: dict, settings: dict | None = None) -> d
 
 
 async def remove_journal(pub: dict, settings: dict | None = None) -> dict:
+    from posting.manager import posting_off
     platform = pub["platform"]
     result = _base_result(platform, pub.get("account_id"))
+    off = posting_off(settings)
+    if off:
+        result["error"] = off
+        return result
     if platform not in REMOVABLE:
         why = f"Remove it on {label(platform)} — PawPoller can't remove journals there yet"
         result.update(skipped=True, error=why, reason=why)

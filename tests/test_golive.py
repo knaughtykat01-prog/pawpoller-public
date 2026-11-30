@@ -198,6 +198,7 @@ def test_the_telegram_buttons_answer_only_the_owners_chat(setup):
 # ── posting on its own, and the pauses (FR-013) ──────────────────────────────
 
 def test_without_show_me_first_it_posts_only_when_automatic_posting_is_on(setup):
+    config.save_settings({"posting_enabled": False})
     golive.save_config("ttv", setup["ttv"], {"enabled": True, "approve_first": False, "targets": [
         {"platform": "bsky", "target_account_id": setup["bsky"]}]})
     run(golive.on_online("ttv", setup["ttv"], stream("a"), detected_by="signal"))
@@ -207,6 +208,15 @@ def test_without_show_me_first_it_posts_only_when_automatic_posting_is_on(setup)
     _set("UPDATE golive_streams SET ended_at = datetime('now', '-1 hours')")
     run(golive.on_online("ttv", setup["ttv"], stream("b"), detected_by="signal"))
     assert runs()[1]["state"] == "posted" and len(setup["sent"]) == 1
+
+
+def test_with_show_me_first_and_posting_off_nothing_is_asked_or_sent(setup):
+    """POSTSWITCH: the switch covers a tap on Post too, so a run that would wait for the owner is held instead."""
+    config.save_settings({"posting_enabled": False})
+    golive.save_config("ttv", setup["ttv"], {"enabled": True, "approve_first": True, "targets": [
+        {"platform": "bsky", "target_account_id": setup["bsky"]}]})
+    run(golive.on_online("ttv", setup["ttv"], stream("a"), detected_by="signal"))
+    assert runs()[0]["state"] == "held" and "switched off" in runs()[0]["reason"] and setup["sent"] == []
 
 
 def test_a_copy_that_moved_away_never_posts(setup):

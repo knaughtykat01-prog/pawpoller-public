@@ -15,9 +15,9 @@ reported (``UNIQUE`` on the stream key and on the run's stream). A run is a stre
   held   (posting paused, the copy moved away, or the site paused on the box — recorded, never sent)
 
 "Show me first" (on by default) makes every run wait for the owner; Telegram's Post / Skip buttons are
-accepted only from the owner's own private chat, once. Without it, a run posts at once — but only while
-Settings → Posting's automatic posting is on (``posting_enabled``): a tap on Post is the owner posting by
-hand, like the Posts page, and needs no switch.
+accepted only from the owner's own private chat, once. Without it, a run posts at once. Either way, only while
+Settings → Publishing's posting switch is on (``posting_enabled``): it is the master on/off for every send, a tap
+on Post included (POSTSWITCH).
 
 Wording is the owner's own template per site, with {title} {game} {link} {name} filled in — nothing is
 written for them (no generative text, constitution I). Account 10-style "Never post" accounts are never
@@ -166,13 +166,10 @@ def save_config(site: str, account_id: int, body: dict, settings: dict | None = 
 # ── Pauses (FR-013) ───────────────────────────────────────────────────────────
 
 def hold_reason(settings: dict, *, auto: bool) -> str:
-    """Why nothing may be sent right now, or ''. ``auto`` = posting without the owner's tap."""
-    if settings.get("moved_away_at"):
-        return "This copy of PawPoller moved to another one, so it doesn't post any more."
-    if auto and not settings.get("posting_enabled", False):
-        return ("Automatic posting is off (Settings → Posting), so this go-live wasn't sent on its own. "
-                "Switch on \"Show me first\" to approve each one instead.")
-    return ""
+    """Why nothing may be sent right now, or ''. Settings → Publishing's switch covers a tap on Post as well as a
+    run that posts on its own (POSTSWITCH): off means nothing goes out. ``auto`` is kept for the callers."""
+    from posting.manager import posting_off
+    return posting_off(settings)
 
 
 def _site_paused(platform: str) -> bool:
