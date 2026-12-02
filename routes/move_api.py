@@ -272,7 +272,7 @@ def _pause_this_copy() -> None:
     config.save_settings({
         "moved_away_at": datetime.now(timezone.utc).isoformat(),
         "moved_away_restore": {"polling_paused": bool(s.get("polling_paused", False)),
-                               "posting_enabled": bool(s.get("posting_enabled", False)),
+                               "posting_enabled": s.get("posting_enabled") is True,    # 4.93.1: as posting_off reads it
                                "auto_sync_enabled": bool(s.get("auto_sync_enabled", False))},
         "polling_paused": True, "posting_enabled": False, "auto_sync_enabled": False,
     })
@@ -357,7 +357,7 @@ def resume_this_copy():
     s = config.get_settings()
     back = s.get("moved_away_restore") or {}
     config.save_settings({"polling_paused": bool(back.get("polling_paused", False)),
-                          "posting_enabled": bool(back.get("posting_enabled", False)),
+                          "posting_enabled": back.get("posting_enabled") is True,
                           "auto_sync_enabled": bool(back.get("auto_sync_enabled", False))})
     config.delete_settings_keys(["moved_away_at", "moved_away_restore"])
     logger.info("Move: this copy is working again.")

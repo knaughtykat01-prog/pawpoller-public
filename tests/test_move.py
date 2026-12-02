@@ -508,6 +508,17 @@ def test_pause_and_resume(two, tmp_path):
     assert old.titles() == ["Sample Story", "Second Piece"]      # nothing deleted
 
 
+def test_pause_and_resume_never_read_text_as_on(two):
+    """4.93.1: a stored "false" is off, so pausing and then resuming a copy must not switch posting on."""
+    old, _new, use, c = two
+    use(old)
+    config.save_settings({"posting_enabled": "false"})
+    move_api._pause_this_copy()
+    assert config.get_settings()["moved_away_restore"]["posting_enabled"] is False
+    assert c.post("/api/move/resume").json()["ok"]
+    assert config.get_settings()["posting_enabled"] is False
+
+
 def test_every_kept_key_is_in_the_data_map():
     import datamap
     # run_on_startup is read from the OS, never stored, so the data map rightly doesn't list it.

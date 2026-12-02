@@ -1032,3 +1032,65 @@ def test_a_refused_site_says_why_on_the_row(browser, app_url, width):
         assert not tab.errors, tab.errors
     finally:
         tab.close()
+
+
+def test_scheduled_turns_posting_on_in_one_click(browser, app_url):
+    """POSTPAUSE (4.93.1): a tester's scheduled posts sat unsent for days with the switch off two menus away."""
+    config.save_settings({"posting_enabled": False})
+    tab = _Watched(browser, app_url, {"width": 1400, "height": 900})
+    page = tab.page
+    try:
+        tab.open("#/posting/queue")
+        page.get_by_role("button", name="Turn posting on").click()
+        page.wait_for_selector("text=Posting is switched off", state="detached", timeout=4000)
+        assert config.get_settings()["posting_enabled"] is True
+        assert not tab.errors, tab.errors
+    finally:
+        tab.close()
+
+
+def test_turn_posting_on_says_why_when_it_cant(browser, app_url):
+    """Release security review (4.93.1, Low): a refused save, such as the 403 a remote browser gets on an install with
+    no password, left the button greyed out and said nothing."""
+    config.save_settings({"posting_enabled": False})
+    tab = _Watched(browser, app_url, {"width": 1400, "height": 900})
+    page = tab.page
+    try:
+        tab.open("#/posting/queue")
+        page.route("**/api/posting/settings", lambda r: r.fulfill(status=403, json={"detail": "Refused"})
+                   if r.request.method == "POST" else r.continue_())
+        with page.expect_event("dialog", timeout=4000) as said:
+            page.get_by_role("button", name="Turn posting on").click()
+        assert said.value.message.startswith("Could not turn posting on")
+        said.value.accept()
+        assert page.locator("[data-posting-on]").is_enabled()
+        assert config.get_settings()["posting_enabled"] is False
+        assert not [e for e in tab.errors if "403" not in e], tab.errors          # only the refusal it was given
+    finally:
+        tab.close()
+
+
+def test_the_settings_posting_switch_saves_on_click(browser, app_url):
+    """It saved only through the Save button a screen below it, so a click alone changed nothing."""
+    config.save_settings({"posting_enabled": False})
+    tab = _Watched(browser, app_url, {"width": 1400, "height": 900})
+    page = tab.page
+    try:
+        tab.open("#/settings/publishing")
+        page.locator("details:has(#posting-enabled-toggle) > summary").click()      # the Publishing section opens
+        row = page.locator("label:has(#posting-enabled-toggle)")
+        row.click()
+        page.wait_for_selector("#posting-enabled-status:has-text('Posting is on.')", timeout=4000)
+        assert config.get_settings()["posting_enabled"] is True
+        # Switched off elsewhere (another tab, a move) while this tab still shows it on: Save leaves it off.
+        config.save_settings({"posting_enabled": False})
+        page.locator("#save-posting-settings-btn").click()
+        page.wait_for_selector("#posting-settings-status:has-text('Saved!')", timeout=4000)
+        assert config.get_settings()["posting_enabled"] is False
+        config.save_settings({"posting_enabled": True})
+        row.click()
+        page.wait_for_selector("#posting-enabled-status:has-text('Posting is off.')", timeout=4000)
+        assert config.get_settings()["posting_enabled"] is False
+        assert not tab.errors, tab.errors
+    finally:
+        tab.close()

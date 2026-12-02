@@ -32,6 +32,8 @@ PUBLISH = [
     ("post", "/api/comments/7/retry"),
     # 4.56.2 (CMTTPLOPEN): a default template becomes a live reply on a later publish.
     ("put", "/api/comments/templates"),
+    # 4.93.1 (POSTPAUSE): the posting switch is in this save; switching it on sends everything that waits.
+    ("post", "/api/posting/settings"),
 ]
 
 
@@ -50,7 +52,7 @@ def test_remote_publish_is_refused_on_an_open_instance(open_app, method, path):
     assert r.status_code == 403 and "dashboard password" in r.text
 
 
-@pytest.mark.parametrize("path", ["/api/posting/queue", "/api/artwork/scheduled?name=x"])
+@pytest.mark.parametrize("path", ["/api/posting/queue", "/api/artwork/scheduled?name=x", "/api/posting/settings"])
 def test_reading_stays_open(open_app, path):
     # spec 087: "Rate this piece" is locked by method and exact path; reading the Library is not.
     assert TestClient(open_app.app, raise_server_exceptions=False).post(

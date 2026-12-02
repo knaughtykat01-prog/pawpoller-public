@@ -670,6 +670,8 @@ _DESTROY_WHEN_OPEN = re.compile(r"^POST /api/(masterpieces(/merge(-as-variant)?|
 _PUBLISH_WHEN_OPEN = re.compile(
     r"^/api/(artwork/(publish|batch|schedule)|posting/(post|update)|posting/queue$|posting/queue/\d+/reschedule"
     r"|discord/(announce|test)"
+    # 4.93.1 (POSTPAUSE): the posting switch lives in this save; switching it on sends everything that waits.
+    r"|posting/settings$"
     # Spec 045: Post on a go-live run puts words live; saving go-live targets decides what goes out.
     r"|ttv/golive(/runs/\d+/post)?$"
     r"|editor/stories/.+/(publish|schedule|drip)|posts/[^/]+/(publish|schedule)|promos/[^/]+/announce"

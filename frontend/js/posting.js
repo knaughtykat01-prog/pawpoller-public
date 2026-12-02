@@ -243,7 +243,7 @@ const Posting = {
         // sends while it is open, and catches up within a minute of the next launch.
         const overdue = scheduled.filter(q => this._isOverdue(q)).length;
         const rule = this._postingOff
-            ? '<strong>Posting is switched off</strong>, so nothing here goes out until you turn it on in <a href="#/settings/publishing">Settings &rarr; Publishing</a>.'
+            ? '<strong>Posting is switched off</strong>, so nothing here goes out until you turn it on. <button class="btn btn-sm btn-primary" data-posting-on>Turn posting on</button>'
             : this._sendsOnTime()
             ? 'The server sends them on time.'
             : 'They go out at their time while PawPoller is open &mdash; otherwise the next time you open it.';
@@ -267,6 +267,19 @@ const Posting = {
 
         document.querySelectorAll('[data-q-view]').forEach(b =>
             b.addEventListener('click', () => { this._queueView = b.dataset.qView; this._paintQueue(); }));
+        // 4.93.1 (POSTPAUSE): the switch is turned on right here, not two menus away in Settings.
+        document.querySelector('[data-posting-on]')?.addEventListener('click', async (e) => {
+            const btn = e.currentTarget;            // null again once the await below has run
+            btn.disabled = true;
+            try {
+                await API.savePostingSettings({ posting_enabled: true });
+                this._postingOff = false;
+                this._paintQueue();
+            } catch (err) {
+                btn.disabled = false;
+                alert(`Could not turn posting on: ${err.message}`);
+            }
+        });
         this._wireClearFinished();
         if (view === 'calendar') this._wireQueueCalendar();
         else this._wireQueueActions();

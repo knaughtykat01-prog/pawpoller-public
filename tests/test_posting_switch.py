@@ -6,6 +6,7 @@ everything they scheduled sat "overdue" and nothing said why. Now every path tha
 from __future__ import annotations
 
 import asyncio
+import logging
 
 import pytest
 
@@ -116,3 +117,43 @@ def test_the_scheduler_leaves_the_queue_alone_while_off(monkeypatch, enabled, lo
     with pytest.raises(Stop):
         asyncio.run(scheduler._scheduler_loop())
     assert bool(seen) is looked
+
+
+def test_posting_off_counts_only_a_real_true_as_on():
+    """POSTPAUSE (4.93.1): the switch was tested for truthiness, so the text "false" turned posting on."""
+    from posting.manager import posting_off
+    for stored in ("false", "true", 1, "yes", None):
+        assert posting_off({"posting_enabled": stored}) == OFF
+
+
+def _client():
+    from fastapi.testclient import TestClient
+    import dashboard
+    return TestClient(dashboard.app, client=("127.0.0.1", 50000))
+
+
+@pytest.mark.parametrize("sent", ["false", "true", 0, 1, None])
+def test_the_switch_takes_a_real_boolean_only(sent):
+    """A non-boolean is dropped, never stored, and the switch stays as it was."""
+    c = _client()
+    for before in (True, False):
+        config.save_settings({"posting_enabled": before})
+        assert c.post("/api/posting/settings", json={"posting_enabled": sent}).status_code == 200
+        assert config.get_settings()["posting_enabled"] is before
+        assert c.get("/api/posting/settings").json()["posting_enabled"] is before
+
+
+def test_a_stored_text_value_reads_as_off():
+    config.save_settings({"posting_enabled": "false"})
+    assert _client().get("/api/posting/settings").json()["posting_enabled"] is False
+
+
+def test_each_change_logs_one_line(caplog):
+    """A tester's log couldn't show whether they had ever tried the switch."""
+    c = _client()
+    config.save_settings({"posting_enabled": False})
+    with caplog.at_level(logging.INFO, logger="routes.posting_api"):
+        for on in (True, True, False):
+            assert c.post("/api/posting/settings", json={"posting_enabled": on}).status_code == 200
+    lines = [r.getMessage() for r in caplog.records if r.name == "routes.posting_api"]
+    assert lines == ["Posting was switched on.", "Posting was switched off."]

@@ -394,3 +394,27 @@ def test_routes_frontend_error_and_test_report(client, _isolated):
     assert r.status_code == 200 and _isolated.received[-1]["kind"] == "frontend"
     _isolated.fail_with = {"ok": False, "status": 503, "error": "down"}
     assert client.post("/api/tech/sample", json={"kind": "update"}).status_code == 502
+
+
+def test_install_id_survives_a_read_that_fails_for_a_moment(_isolated, monkeypatch):
+    """The state file held for a moment (a virus scan, a replace in flight) keeps its id and the rest of the state.
+
+    A new id there hands every v5 Advert to "another copy", and the save wipes what the file held."""
+    tc.STATE_PATH.write_text(json.dumps({"install_id": "kept-id", "known": {"fp1": {"status": "open"}}}), encoding="utf-8")
+    real, fails = open, [1]
+
+    def held_once(p, *a, **k):
+        if str(p) == str(tc.STATE_PATH) and fails:
+            fails.pop()
+            raise PermissionError("in use by another process")
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(tc, "open", held_once, raising=False)
+    assert tc.install_id() == "kept-id"
+    assert json.loads(tc.STATE_PATH.read_text(encoding="utf-8"))["known"] == {"fp1": {"status": "open"}}
+
+
+def test_install_id_replaces_a_state_file_that_never_reads(_isolated):
+    tc.STATE_PATH.write_text("{", encoding="utf-8")
+    new = tc.install_id()
+    assert len(new) == 36 and json.loads(tc.STATE_PATH.read_text(encoding="utf-8"))["install_id"] == new

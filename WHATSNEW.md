@@ -2,6 +2,14 @@
 
 Generated from the release notes: each version's plain-language summary.
 
+## [4.93.1] - 2026-12-02 - Posting switch fixes
+
+> - When posting is switched off, the Scheduled page now has a "Turn posting on" button right there.
+> - The posting switch in Settings → Publishing now saves as soon as you click it, without the Save button.
+> - PawPoller's log now notes each time posting is switched on or off.
+> - Saving other Publishing settings no longer switches posting back on.
+> - A virus scan reading PawPoller's files at the wrong moment no longer makes it count as a new copy or forget its error reports.
+
 ## [4.93.0] - 2026-11-29 - Keep PawPoller running in the background
 
 > - After updating, PawPoller asks once whether to keep running in the background and to open by itself when you sign in.
@@ -222,15 +230,3 @@ Generated from the release notes: each version's plain-language summary.
 > - Syncing an edit to your sites no longer pops a "new version available" message.
 > - On a phone, a box you scroll to no longer hides behind the bottom bar.
 > - The time-zone offer no longer covers a dialog's buttons.
-
-## [4.88.2] - 2026-10-28 - Story imports keep your writing
-
-> - Creating a story from a Word .rtf file now brings in the whole text, italics and accents included (it used to come in empty).
-> - Creating a story from an .html file keeps italics and bold, and a messy file no longer stalls.
-> - Scene breaks written *** or * * * now show as scene breaks on every site, not only ---.
-> - Itaku no longer shows as ready to post on the story page when you haven't connected Itaku.
-> - Signing in to Itaku from the desktop app now opens Itaku's sign-in page, not a "Page not found".
-> - The Accounts page's Itaku link goes to Itaku's sign-in page too.
-> - A journal rated Teen now posts as Mature, not General, the same as stories.
-> - The tag preview's "sent" and "left out" now add up when a tag is listed twice.
-> - When AO3 is busy and asks you to try later, PawPoller now retries the post instead of giving up.

@@ -17611,7 +17611,7 @@ const App = {
                             <span>Enable posting</span>
                             <input type="checkbox" id="posting-enabled-toggle" ${postingSettings.posting_enabled ? 'checked' : ''}>
                         </label>
-                        <p style="font-size:12px;color:var(--text-muted);margin:2px 0 0">The master on/off for story, artwork and post publishing. While it's off nothing is sent, by hand or on a schedule; scheduled posts wait until it's on.</p>
+                        <p style="font-size:12px;color:var(--text-muted);margin:2px 0 0">The master on/off for story, artwork and post publishing. While it's off nothing is sent, by hand or on a schedule; scheduled posts wait until it's on. It saves as soon as you click it. <span id="posting-enabled-status"></span></p>
                     </div>
                     <div class="settings-row" style="flex-direction:column;align-items:stretch;gap:8px;margin-top:12px">
                         <label style="font-size:13px;color:var(--text-muted)">Default Rating</label>
@@ -22966,6 +22966,17 @@ const App = {
             // ── Publishing tab event handlers ─────────────────────────
             // 4.25.0: the Server Sync block moved to Connection; its Save presses the one shared handler.
             document.getElementById('save-server-sync-btn')?.addEventListener('click', () => document.getElementById('save-posting-settings-btn')?.click());
+            // 4.93.1 (POSTPAUSE): the posting switch saves when clicked; it used to wait for the Save button a screen below.
+            document.getElementById('posting-enabled-toggle')?.addEventListener('change', async (e) => {
+                const box = e.currentTarget, note = document.getElementById('posting-enabled-status');
+                try {
+                    await API.savePostingSettings({ posting_enabled: box.checked });
+                    if (note) { note.textContent = box.checked ? 'Posting is on.' : 'Posting is off.'; note.style.color = 'var(--success)'; }
+                } catch (err) {
+                    box.checked = !box.checked;
+                    if (note) { note.textContent = 'Not saved: ' + err.message; note.style.color = 'var(--danger)'; }
+                }
+            });
             document.getElementById('save-posting-settings-btn')?.addEventListener('click', async () => {
                 const btn = document.getElementById('save-posting-settings-btn');
                 const status = document.getElementById('posting-settings-status');
@@ -22973,8 +22984,8 @@ const App = {
                 status.textContent = 'Saving...';
                 status.style.color = 'var(--text-muted)';
                 try {
+                    // No posting_enabled: the switch saves itself, and a tab left open would turn posting back on.
                     await API.savePostingSettings({
-                        posting_enabled: document.getElementById('posting-enabled-toggle')?.checked || false,
                         posting_default_rating: document.getElementById('posting-default-rating')?.value || 'adult',
                         posting_server_url: document.getElementById('posting-server-url')?.value || '',
                         posting_server_api_key: document.getElementById('posting-server-api-key')?.value || '',

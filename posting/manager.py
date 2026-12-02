@@ -484,7 +484,7 @@ def posting_off(settings: dict | None = None) -> str:
             return VAULT_LOCKED_REASON
         return ("PawPoller can't open your saved logins on this computer. Enter them again in Settings; "
                 "the old ones are kept aside.")
-    if not settings.get("posting_enabled", False):
+    if settings.get("posting_enabled", False) is not True:      # only a real true is on (4.93.1)
         return "Posting is switched off. Turn it on in Settings → Publishing."
     return ""
 

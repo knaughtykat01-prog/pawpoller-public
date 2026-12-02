@@ -1068,7 +1068,7 @@ def get_posting_settings():
     """Get posting-related settings."""
     settings = config.get_settings()
     return {
-        "posting_enabled": settings.get("posting_enabled", False),
+        "posting_enabled": settings.get("posting_enabled", False) is True,   # the same test posting_off makes
         "posting_story_archive_path": settings.get("posting_story_archive_path", ""),
         "posting_default_platforms": settings.get("posting_default_platforms", []),
         "posting_default_rating": settings.get("posting_default_rating", "adult"),
@@ -1106,10 +1106,16 @@ def save_posting_settings(body: dict):
     # Spec 071: a privacy switch takes a real boolean only; "false" / 0 / null never turns it off.
     if not isinstance(filtered.get("posting_strip_metadata", True), bool):
         filtered.pop("posting_strip_metadata")
+    # 4.93.1 (POSTPAUSE): so does the posting switch; the text "false" once counted as on.
+    if not isinstance(filtered.get("posting_enabled", True), bool):
+        filtered.pop("posting_enabled")
+    was_on = config.get_settings().get("posting_enabled", False) is True
     if "posting_story_archive_path" in filtered:      # last: the question comes after every other check
         filtered["posting_story_archive_path"] = desktop_gate.folder_or_400("posting_story_archive_path",
                                                          filtered["posting_story_archive_path"])
     config.save_settings(filtered)
+    if filtered.get("posting_enabled", was_on) is not was_on:      # one line per change, so a log shows it
+        logger.info("Posting was switched %s.", "on" if filtered["posting_enabled"] else "off")
     return {"status": "saved"}
 
 

@@ -393,11 +393,21 @@ def _title(r: dict) -> str:
 # ── on-disk state ────────────────────────────────────────────────────────────
 
 def _read_json(p: Path, default):
-    try:
-        with open(p, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return default
+    """``default`` when the file isn't there; a file that won't read gets two more tries first.
+
+    The default is saved back over the file, so one failed read used to make a new ``install_id`` and wipe the
+    state. shortcut: a file held for more than ~0.1 s still reads as the default; keep a copy of the id in memory if
+    that is ever seen."""
+    for attempt in range(3):
+        try:
+            with open(p, encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            return default
+        except Exception:
+            if attempt < 2:
+                time.sleep(0.05)
+    return default
 
 
 def _write_json(p: Path, data) -> None:
