@@ -346,3 +346,19 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
     if config.get_verbosity() < -1:
         parts, _ = terminalreporter.build_summary_stats_line()
         terminalreporter.write_line(", ".join(text for text, _markup in parts))
+
+
+# A test client posing as this machine must also use this machine's name: `dashboard._client_is_loopback`
+# doesn't trust another name (DNS rebinding), and the default "testserver" is one.
+from starlette.testclient import TestClient as _TestClient  # noqa: E402
+
+_test_client_init = _TestClient.__init__
+
+
+def _local_client_uses_a_local_name(self, *a, **k):
+    if (k.get("client") or ("",))[0] in ("127.0.0.1", "::1") and "base_url" not in k and len(a) < 2:
+        k["base_url"] = "http://127.0.0.1"
+    _test_client_init(self, *a, **k)
+
+
+_TestClient.__init__ = _local_client_uses_a_local_name

@@ -20,6 +20,7 @@ class _Client:
 class _Req:
     def __init__(self, host):
         self.client = _Client(host)
+        self.headers = {}
 
 
 def _run(coro):

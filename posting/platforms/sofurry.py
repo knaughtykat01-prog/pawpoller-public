@@ -532,6 +532,15 @@ class SoFurryPoster(PlatformPoster):
                         duration_seconds=self._elapsed(_t),
                     )
 
+            elif not skip_content:      # nothing to send: don't report a content update that never happened
+                return PostResult(
+                    success=False,
+                    external_id=external_id,
+                    external_url=result.get("url", ""),
+                    error="Metadata updated but content refresh failed: its file wasn't found",
+                    duration_seconds=self._elapsed(_t),
+                )
+
             # Refresh chapter titles (works for both full-update and
             # metadata-only — cheap JSON POST per content item).
             if has_chapters:

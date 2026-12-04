@@ -9,7 +9,7 @@ then correctly skips it.
 
 **And that is where it stopped.** The two installs have separate databases and
 nothing ever carried the row between them, so ``requires='desktop'`` was in
-practice a dead-letter status. Verified on prod: queue item #3709 (``Chosen``
+practice a dead-letter status. Verified on prod: queue item #3709 (one story's
 ch1 on FurAffinity) sat ``pending`` from 2026-07-24 until this was written. The
 spec's claim that the handoff was "already 90% built, only the result coming
 back is missing" was too generous — the job going *out* was missing too.

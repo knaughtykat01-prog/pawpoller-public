@@ -57,7 +57,7 @@ def _set_mode(monkeypatch, mode):
 
 def test_a_desktop_only_edit_on_the_server_is_queued(queued, monkeypatch):
     _set_mode(monkeypatch, "server")
-    assert manager._queue_edit_for_desktop("story", "Chosen", 1, "fa", 2, _Poster()) is True
+    assert manager._queue_edit_for_desktop("story", "Standin", 1, "fa", 2, _Poster()) is True
     assert len(queued) == 1
     assert queued[0]["platform"] == "fa"
     assert queued[0]["requires"] == "desktop"
@@ -76,7 +76,7 @@ def test_the_content_type_is_carried_so_the_scheduler_routes_it_back(queued, mon
 def test_on_the_desktop_the_edit_is_attempted_normally(queued, monkeypatch):
     """The desktop is where it CAN work — queueing there would loop forever."""
     _set_mode(monkeypatch, "desktop")
-    assert manager._queue_edit_for_desktop("story", "Chosen", 1, "fa", 2, _Poster()) is False
+    assert manager._queue_edit_for_desktop("story", "Standin", 1, "fa", 2, _Poster()) is False
     assert queued == []
 
 
@@ -84,7 +84,7 @@ def test_a_platform_that_works_from_the_server_is_untouched(queued, monkeypatch)
     """FA is the only platform declaring requires_mode='desktop'. Everything
     else must still edit in place, on either box."""
     _set_mode(monkeypatch, "server")
-    assert manager._queue_edit_for_desktop("story", "Chosen", 1, "sf", 2, _AnyPoster()) is False
+    assert manager._queue_edit_for_desktop("story", "Standin", 1, "sf", 2, _AnyPoster()) is False
     assert queued == []
 
 

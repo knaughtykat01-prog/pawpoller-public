@@ -535,38 +535,38 @@ class TestForgetPublication:
         conn = get_connection()
         try:
             pub_id = posting_queries.upsert_publication(
-                conn, "Chosen", 0, "ao3",
+                conn, "Standin", 0, "ao3",
                 external_id="82712456",
                 external_url="https://archiveofourown.org/works/82712456",
                 status="posted",
             )
             # Audit-log row (every real post writes one) referencing the pub.
             posting_queries.log_posting_action(
-                conn, "ao3", "Chosen", 0, "post", "success", pub_id=pub_id,
+                conn, "ao3", "Standin", 0, "post", "success", pub_id=pub_id,
             )
             # A queue row that also back-references the pub.
             conn.execute(
                 "INSERT INTO posting_queue (story_name, chapter_index, platform, pub_id) "
                 "VALUES (?, ?, ?, ?)",
-                ("Chosen", 0, "ao3", pub_id),
+                ("Standin", 0, "ao3", pub_id),
             )
             conn.commit()
 
             # The bug: this raised sqlite3.IntegrityError before the fix.
-            ok = posting_queries.delete_publication(conn, "Chosen", 0, "ao3")
+            ok = posting_queries.delete_publication(conn, "Standin", 0, "ao3")
             assert ok is True
 
             # Publication is gone…
             assert posting_queries.get_publication_by_story(
-                conn, "Chosen", 0, "ao3") is None
+                conn, "Standin", 0, "ao3") is None
             # …but the audit log survives, now unlinked (pub_id NULL).
-            logs = posting_queries.get_posting_log(conn, story_name="Chosen")
+            logs = posting_queries.get_posting_log(conn, story_name="Standin")
             assert len(logs) == 1
             assert logs[0]["pub_id"] is None
             # …and the queue row survives, also unlinked.
             q = conn.execute(
                 "SELECT pub_id FROM posting_queue WHERE story_name = ?",
-                ("Chosen",),
+                ("Standin",),
             ).fetchone()
             assert q is not None and q["pub_id"] is None
         finally:

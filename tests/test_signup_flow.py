@@ -105,6 +105,15 @@ def test_remote_caller_meets_the_signup_wall(monkeypatch):
     assert _client().get("/api/settings/preferences").status_code == 200
 
 
+def test_a_website_pointing_its_name_here_meets_the_signup_wall(monkeypatch):
+    # DNS rebinding, through the whole middleware: it connects from this machine, under its own name.
+    import dashboard
+    monkeypatch.setattr(dashboard, "SIGNUP_GATES", True)
+    rebound = TestClient(dashboard.app, base_url="http://rebind.example:8420", client=_LOCAL)
+    r = rebound.get("/api/settings/preferences")
+    assert r.status_code == 403 and r.json()["error"] == "signup"
+
+
 def test_gates_are_off_unless_an_entry_point_turns_them_on():
     import dashboard
     assert dashboard.SIGNUP_GATES is False

@@ -311,6 +311,43 @@ def test_every_page_runs_without_errors_on_a_phone(browser, app_url):
     assert not fails, "\n".join(fails)
 
 
+def test_the_count_ask_ignores_a_click_already_on_its_way(browser, app_url):
+    # SEC489 (1): the ask can open unprompted, so its answers only work a moment after it appears.
+    tab = _Watched(browser, app_url, {"width": 1400, "height": 900})
+    try:
+        at_open = tab.page.evaluate("""async () => {
+            await App._showUsagePromptModal({ checkin_fields: ['the version'] });
+            return [...document.querySelectorAll('[data-usage]')].map(b => b.disabled);
+        }""")
+        assert at_open == [True, True]
+        tab.page.wait_for_function("() => [...document.querySelectorAll('[data-usage]')].every(b => !b.disabled)",
+                                   timeout=3000)
+    finally:
+        tab.close()
+
+
+def test_leaving_a_page_before_it_answers_throws_nothing(browser, app_url):
+    """A page that answers after you've left must not write to the page you're on now (only showed up under load)."""
+    tab = _Watched(browser, app_url, {"width": 390, "height": 844})
+    try:
+        # Every fetch answers 600 ms late; count calls and the ones still out, so the walk waits on the page, not a clock.
+        tab.page.evaluate("() => { const f = window.fetch; window.__calls = 0; window.__out = 0;"
+                          " window.fetch = (...a) => { window.__calls++; window.__out++;"
+                          " return new Promise(r => setTimeout(r, 600)).then(() => f(...a))"
+                          ".finally(() => { window.__out--; }); }; }")
+        tab.errors.clear()
+        for h in ("#/posts", "#/accounts", "#/artists", "#/characters", "#/collections", "#/artwork/quick",
+                  "#/persona/1", "#/collections/1", "#/commissions/1", "#/posts/journal", "#/artwork/log", "#/"):
+            before = tab.page.evaluate("h => { const n = window.__calls; location.hash = h; return n; }", h)
+            tab.page.wait_for_function("n => window.__calls > n", arg=before, timeout=5000)   # it began to load: leave now
+        tab.page.wait_for_function("() => window.__out === 0", timeout=20000)
+        tab.page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        uncaught = [e for e in tab.errors if e.startswith("uncaught")]
+        assert not uncaught, "\n".join(uncaught)
+    finally:
+        tab.close()
+
+
 def test_the_seeded_data_reaches_the_screen(browser, app_url):
     """Guards the guard: if the seed stopped landing, every page would be 'clean' and prove nothing."""
     tab = _Watched(browser, app_url, {"width": 1400, "height": 900})

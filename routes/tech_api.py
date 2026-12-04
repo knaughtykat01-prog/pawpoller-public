@@ -24,7 +24,7 @@ def _from_dashboard(request: Request) -> None:
     Before an account exists the person at the machine is let in on loopback, and seats share a parent domain, so
     another website's form or no-cors fetch could otherwise turn check-ins or error reports on. `none` isn't
     accepted: a POST is never a typed navigation. Same rule as dashboard._app_reset_from_here.
-    Residual: a DNS-rebinding page counts as same-origin (BACKLOG SEC079: an app-wide Host allow-list)."""
+    A DNS-rebinding page does count as same-origin here, but `dashboard._client_is_loopback` no longer lets it in as local."""
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return
     ctype = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
@@ -51,9 +51,10 @@ def tech_status():
 
 @tech_router.post("/consent")
 def tech_consent(body: dict):
-    if "value" not in body:
-        raise HTTPException(400, "value (true/false) required")
-    techcentre.set_consent(bool(body["value"]))
+    value = body.get("value")
+    if type(value) is not bool:     # bool("false") is True: the text must not save a yes
+        raise HTTPException(400, "value must be true or false")
+    techcentre.set_consent(value)
     return techcentre.status()
 
 

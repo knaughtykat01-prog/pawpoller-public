@@ -738,6 +738,7 @@ window.Posts = {
         if (!el) return;
         let n = 0;
         try { n = ((await API.getImportablePostCount()) || {}).count || 0; } catch (e) { n = 0; }
+        if (!el.isConnected) return;     // left the page while this was loading
         if (!n) { el.innerHTML = ''; return; }
         el.innerHTML = `<div class="pp-banner" role="status">
             <span aria-hidden="true">📥</span>
@@ -1919,6 +1920,7 @@ window.Posts = {
             storageKey: 'pp-persona-journals',
             onChange: () => {},
         });
+        if (!document.getElementById('pj-post')) return;     // left the page while this was loading
         document.getElementById('pj-post').addEventListener('click', () => this._submitJournal(null));
         document.getElementById('pj-schedule').addEventListener('click', () => {
             const v = document.getElementById('pj-when').value;

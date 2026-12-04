@@ -81,19 +81,19 @@ def _story_dir_with(tmp_path, meta):
 
 def test_series_roundtrips_into_storyinfo(tmp_path):
     from posting import story_reader
-    d = _story_dir_with(tmp_path, {"title": "A Story", "series": "Velvet & Vice",
+    d = _story_dir_with(tmp_path, {"title": "A Story", "series": "Sample Series",
                                    "series_index": 3})
     info = story_reader._load_from_story_json("A_Story", d, d / "story.json")
-    assert info.series == "Velvet & Vice"
+    assert info.series == "Sample Series"
     assert info.series_index == 3
 
 
 def test_series_roundtrips_into_story_entry(tmp_path):
     from posting import story_reader
-    d = _story_dir_with(tmp_path, {"title": "A Story", "series": "Velvet & Vice",
+    d = _story_dir_with(tmp_path, {"title": "A Story", "series": "Sample Series",
                                    "series_index": 3})
     entry = story_reader._story_entry(d)
-    assert entry["series"] == "Velvet & Vice"
+    assert entry["series"] == "Sample Series"
     assert entry["series_index"] == 3
 
 

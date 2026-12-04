@@ -436,6 +436,9 @@ async def _process_queue_item_core(item: dict) -> None:
             elif unconfirmed:
                 new_status = "failed"
                 error = f"unconfirmed: {error}"
+            # the manager won't retry these, so this row mustn't either ("already uploaded": another try is another copy)
+            elif manager.is_permanent_error(error) or "already uploaded" in (error or "").lower():
+                new_status = "failed"
             else:
                 new_status = "pending" if item["attempts"] < item["max_attempts"] else "failed"
 

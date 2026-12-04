@@ -105,14 +105,14 @@ def test_publication_attaches_to_the_right_account_across_an_id_offset(desktop, 
 
     desktop.execute(
         "INSERT INTO publications (content_type, story_name, chapter_index, platform, "
-        "account_id, external_id, status) VALUES ('story', 'Chosen', 1, 'fa', ?, '999', 'posted')",
+        "account_id, external_id, status) VALUES ('story', 'Standin', 1, 'fa', ?, '999', 'posted')",
         (desktop_fa,))
     desktop.commit()
 
     _push(desktop, server)
 
     row = server.execute(
-        "SELECT account_id FROM publications WHERE story_name = 'Chosen'").fetchone()
+        "SELECT account_id FROM publications WHERE story_name = 'Standin'").fetchone()
     assert row["account_id"] == server_fa
 
 
@@ -150,10 +150,10 @@ def test_pushing_twice_changes_nothing(desktop, server):
     _account(desktop, "fa", "secondfur")
     desktop.execute("INSERT INTO personas (name, color) VALUES ('Kit', '#fff')")
     desktop.execute("INSERT INTO tags (name) VALUES ('feral')")
-    desktop.execute("INSERT INTO masterpieces (name) VALUES ('Nesting Season')")
+    desktop.execute("INSERT INTO masterpieces (name) VALUES ('Standin Piece')")
     desktop.execute(
         "INSERT INTO masterpiece_members (masterpiece_name, platform, submission_id) "
-        "VALUES ('Nesting Season', 'fa', '12345')")
+        "VALUES ('Standin Piece', 'fa', '12345')")
     desktop.execute(
         "INSERT INTO ignored_submissions (platform, submission_id) VALUES ('fa', '777')")
     desktop.commit()
@@ -265,7 +265,7 @@ def test_publications_never_overwrite_the_servers_row(desktop, server):
         conn.execute(
             "INSERT INTO publications (content_type, story_name, chapter_index, platform, "
             "account_id, external_id, status, word_count) "
-            "VALUES ('story', 'Chosen', 1, 'fa', "
+            "VALUES ('story', 'Standin', 1, 'fa', "
             "(SELECT account_id FROM accounts WHERE platform='fa'), ?, ?, 100)",
             (ext, status))
         conn.commit()
@@ -273,7 +273,7 @@ def test_publications_never_overwrite_the_servers_row(desktop, server):
     _push(desktop, server)
 
     row = server.execute(
-        "SELECT external_id, status FROM publications WHERE story_name='Chosen'").fetchone()
+        "SELECT external_id, status FROM publications WHERE story_name='Standin'").fetchone()
     assert row["external_id"] == "SERVER-ID"
     assert row["status"] == "posted"
 
@@ -283,14 +283,14 @@ def test_publications_still_insert_a_row_the_server_lacks(desktop, server):
     _account(desktop, "fa", "secondfur", default=True)
     desktop.execute(
         "INSERT INTO publications (content_type, story_name, chapter_index, platform, "
-        "account_id, external_id, status) VALUES ('story', 'Nesting Season', 0, 'fa', "
+        "account_id, external_id, status) VALUES ('story', 'Standin Piece', 0, 'fa', "
         "(SELECT account_id FROM accounts WHERE platform='fa'), 'NEW', 'posted')")
     desktop.commit()
 
     _push(desktop, server)
 
     assert server.execute(
-        "SELECT external_id FROM publications WHERE story_name='Nesting Season'"
+        "SELECT external_id FROM publications WHERE story_name='Standin Piece'"
     ).fetchone()["external_id"] == "NEW"
 
 
@@ -343,9 +343,9 @@ def test_reinserting_clears_the_tombstone(desktop):
 def test_masterpiece_member_delete_is_surfaced_not_applied(desktop, server):
     """The standing rule: never delete art without showing the list first."""
     for conn in (desktop, server):
-        conn.execute("INSERT INTO masterpieces (name) VALUES ('Nesting Season')")
+        conn.execute("INSERT INTO masterpieces (name) VALUES ('Standin Piece')")
         conn.execute("INSERT INTO masterpiece_members (masterpiece_name, platform, "
-                     "submission_id) VALUES ('Nesting Season', 'fa', '12345')")
+                     "submission_id) VALUES ('Standin Piece', 'fa', '12345')")
         conn.commit()
     desktop.execute("DELETE FROM masterpiece_members WHERE submission_id = '12345'")
     desktop.commit()
@@ -359,9 +359,9 @@ def test_masterpiece_member_delete_is_surfaced_not_applied(desktop, server):
 
 def test_masterpiece_member_delete_applies_once_confirmed(desktop, server):
     for conn in (desktop, server):
-        conn.execute("INSERT INTO masterpieces (name) VALUES ('Nesting Season')")
+        conn.execute("INSERT INTO masterpieces (name) VALUES ('Standin Piece')")
         conn.execute("INSERT INTO masterpiece_members (masterpiece_name, platform, "
-                     "submission_id) VALUES ('Nesting Season', 'fa', '12345')")
+                     "submission_id) VALUES ('Standin Piece', 'fa', '12345')")
         conn.commit()
     desktop.execute("DELETE FROM masterpiece_members WHERE submission_id = '12345'")
     desktop.commit()
@@ -377,7 +377,7 @@ def test_collection_member_delete_resolves_the_collection_by_name(desktop, serve
     for conn in (desktop, server):
         cid = conn.execute("INSERT INTO collections (name) VALUES ('Launch day')").lastrowid
         conn.execute("INSERT INTO collection_members (collection_id, member_type, member_ref) "
-                     "VALUES (?, 'work', 'artwork:Nesting Season')", (cid,))
+                     "VALUES (?, 'work', 'artwork:Standin Piece')", (cid,))
         conn.commit()
     # Give the server a different collection id so a literal copy would miss.
     desktop.execute("DELETE FROM collection_members")
@@ -530,7 +530,7 @@ def test_a_full_round_trip_carries_the_shared_content(desktop, server):
                     "VALUES ('Series A', 'the arc')")
     desktop.execute("INSERT INTO submission_group_members (group_id, platform, submission_id) "
                     "VALUES ((SELECT group_id FROM submission_groups), 'fa', 42)")
-    desktop.execute("INSERT INTO masterpieces (name, status) VALUES ('Nesting Season', 'junk')")
+    desktop.execute("INSERT INTO masterpieces (name, status) VALUES ('Standin Piece', 'junk')")
     desktop.execute("INSERT INTO masterpiece_not_duplicate (name_a, name_b) VALUES ('A', 'B')")
     desktop.execute("INSERT INTO commissions (client_name, created_at, price, status) "
                     "VALUES ('Rin', '2026-08-01 09:00:00', 120.0, 'wip')")
@@ -550,7 +550,7 @@ def test_a_full_round_trip_carries_the_shared_content(desktop, server):
     assert server.execute("SELECT description FROM submission_groups").fetchone()["description"] == "the arc"
     assert server.execute("SELECT COUNT(*) FROM submission_group_members").fetchone()[0] == 1
     assert server.execute(
-        "SELECT status FROM masterpieces WHERE name='Nesting Season'").fetchone()["status"] == "junk"
+        "SELECT status FROM masterpieces WHERE name='Standin Piece'").fetchone()["status"] == "junk"
     assert server.execute("SELECT COUNT(*) FROM masterpiece_not_duplicate").fetchone()[0] == 1
     assert server.execute("SELECT status FROM commissions").fetchone()["status"] == "wip"
     assert server.execute("SELECT target_value FROM goals").fetchone()["target_value"] == 500

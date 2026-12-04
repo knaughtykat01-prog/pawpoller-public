@@ -339,7 +339,7 @@ const MetaEditor = {
                     <div class="metadata-field metadata-field-row">
                         <div class="metadata-field-col metadata-field-col--grow">
                             <label for="meta-series">Series</label>
-                            <input type="text" id="meta-series" data-field="series" value="${this._escape(md.series || '')}" autocomplete="off" placeholder="Optional — group related works, e.g. &quot;Velvet &amp; Vice&quot;" />
+                            <input type="text" id="meta-series" data-field="series" value="${this._escape(md.series || '')}" autocomplete="off" placeholder="Optional — group related works, e.g. &quot;Sample Series&quot;" />
                         </div>
                         <div class="metadata-field-col metadata-field-col--narrow">
                             <label for="meta-series-index">No. in series</label>
@@ -591,7 +591,7 @@ const MetaEditor = {
         const byName = this._tagDb ? this._tagDb.byName : null;
 
         // Backfill helper for existing stories whose story.json predates the
-        // new tabs (e.g. Tombstone has no `furaffinity` / `ao3` namespace).
+        // new tabs (e.g. one with no `furaffinity` / `ao3` namespace).
         // New stories don't need this — TAG_CASCADE_PLATFORMS keeps every
         // platform in sync as the user edits Default.
         const isEmpty = tags.length === 0;
@@ -1270,7 +1270,7 @@ const MetaEditor = {
         const existing = this.metadata.tags[platform] || [];
         if (existing.length > 0) return;
         const defaults = this.metadata.tags.default || [];
-        // Defaults in older stories (e.g. Tombstone) sometimes contain spaces
+        // Defaults in older stories sometimes contain spaces
         // rather than the canonical underscored form. Normalise to underscores
         // first, then run the per-platform transform — that way FA/Weasyl get
         // underscores and SF/IB/AO3/SQW get spaces regardless of how the

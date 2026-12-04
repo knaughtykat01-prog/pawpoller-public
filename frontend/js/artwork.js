@@ -1419,6 +1419,7 @@ window.Artwork = {
             personas = (pRes && pRes.personas) || [];
             accounts = (aRes && aRes.accounts) || [];
         } catch (e) { /* fall through to empty */ }
+        if (!chipBox?.isConnected) return;     // left the page while this was loading
 
         const { per, all, multi, multiAll, names } = this._qpBuildMap(accounts);
         // Presets to offer: each persona that has ≥1 art account, then "All accounts".

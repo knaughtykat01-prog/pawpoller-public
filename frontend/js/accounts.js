@@ -51,6 +51,7 @@ window.Accounts = {
      * toggle, delete, add) refreshes the list without the jarring
      * jump-to-top. (2.51.6) */
     async _refresh() {
+        const _rt = App._routeToken();   // route race guard (App._stale)
         let data, personas;
         try {
             let prog;
@@ -74,6 +75,7 @@ window.Accounts = {
         // always wrote the default slot.
         try { this._browserLogin = await API.getBrowserLoginPlatforms(); }
         catch (_) { this._browserLogin = { available: false, platforms: [] }; }
+        if (App._stale(_rt)) return;
         this._personas = (personas && personas.personas) || [];
         this._renderPersonasCard(document.getElementById('personas-card'));
         this._renderAddForm(document.getElementById('accounts-add'), data);

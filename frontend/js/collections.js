@@ -64,6 +64,7 @@ window.Collections = {
         let items = [];
         try {
             const d = await API.getCollections();
+            if (App._stale(_rt)) return;
             items = d.collections || [];
             // Grid order, kept for the detail page's prev/next (4.34.4). Stepping
             // has to follow the list you arrived from, not a fresh fetch in some
@@ -209,6 +210,7 @@ window.Collections = {
         let c;
         try {
             c = await API.getCollection(id);
+            if (App._stale(_rt)) return;
         } catch (err) {
             if (App._stale(_rt)) return;
             document.getElementById('coll-detail').innerHTML =

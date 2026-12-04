@@ -71,14 +71,17 @@ window.Artists = {
     },
 
     async _load() {
+        const _rt = App._routeToken();   // route race guard (App._stale)
         try {
             // with_counts reads every folder in the archive — worth it here (the
             // "how many pieces" column is half the point of the page) and
             // deliberately off for the picker, which opens on a keystroke.
             const d = await API.listArtists('', true);
+            if (App._stale(_rt)) return;
             this._all = d.artists || [];
             this._personas = d.personas || [];
         } catch (err) {
+            if (App._stale(_rt)) return;
             const el = document.getElementById('ar-list');   // gone if they left while it loaded (FECRASHSTACK)
             if (el) el.innerHTML =
                 `<div class="empty-state">Could not load the registry: ${this.esc(err.message || err)}</div>`;

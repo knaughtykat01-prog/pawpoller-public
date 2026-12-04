@@ -94,11 +94,11 @@ class TestCaptions:
 
     def test_story_announcement_carries_title_blurb_and_links(self):
         out = _build_caption(
-            pkg(story_name="Chosen", chapter_title="Chosen - Ch1",
+            pkg(story_name="Standin", chapter_title="Standin - Ch1",
                 description="Chapter one is up.", tags=["mm"],
                 extra={"links": ["https://ao3.org/works/1"]}),
             has_image=False, is_art=False)
-        assert "Chosen - Ch1" in out
+        assert "Standin - Ch1" in out
         assert "Chapter one is up." in out
         assert "https://ao3.org/works/1" in out
         assert "#mm" in out
@@ -107,7 +107,7 @@ class TestCaptions:
         """Telegram caps a message at 4,096 characters — about 700 words
         against stories that run to 70,000. A channel announces work, it does
         not host it."""
-        out = _build_caption(pkg(story_name="Chosen", description="blurb"),
+        out = _build_caption(pkg(story_name="Standin", description="blurb"),
                              has_image=False, is_art=False)
         assert len(out) < MESSAGE_LIMIT
 

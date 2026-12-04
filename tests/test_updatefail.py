@@ -279,6 +279,18 @@ def test_sqw_longer_story_never_uses_the_whole_story_file_as_chapter_one(story, 
     assert client.edits() == []
 
 
+def test_sf_update_with_nothing_to_send_says_so(story, poster_for):
+    story.total_chapters = 1        # no chapters to walk, and this package has no file
+    r = _edit(poster_for("sf", Stand()), "sf")
+    assert not r.success and "wasn't found" in r.error
+
+
+def test_sf_details_only_update_needs_no_file(story, poster_for):
+    story.total_chapters = 1
+    r = _edit(poster_for("sf", Stand()), "sf", skip_content_refresh=True)
+    assert r.success, r.error
+
+
 def test_sf_empty_content_list_uploads_nothing(story, poster_for):
     client = Stand(count=0)
     r = _edit(poster_for("sf", client), "sf")

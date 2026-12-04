@@ -8,16 +8,41 @@ source (ipn/ipnlocal/serve.go addProxyForwardedHeaders; a funnel visitor's publi
 a visitor can't forge it. Widening the trust to "*" would let anyone who reaches the port
 claim loopback; dropping proxy_headers would make every proxied visitor loopback.
 """
+import asyncio
 import threading
 import time
 import urllib.request
 from pathlib import Path
 
+import pytest
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 
 import config
 from dashboard import _client_is_loopback
+
+
+def _at_this_machine(host: bytes) -> Request:
+    return Request({"type": "http", "client": ("127.0.0.1", 5000), "headers": [(b"host", host)] if host else []})
+
+
+@pytest.mark.parametrize("host,local", [
+    (b"127.0.0.1:8420", True), (b"localhost", True), (b"LOCALHOST:8420", True), (b"[::1]:8420", True), (b"[::1]", True),
+    (b"0.0.0.0:8420", True),           # the address the server's own startup line prints
+    (b"", True),                       # no Host at all: a local tool; a browser always sends one
+    (b"rebind.example", False), (b"rebind.example:8420", False),
+    (b"127.0.0.1.rebind.example", False), (b"localhost@rebind.example", False), (b"[bad", False),
+])
+def test_dns_rebinding_doesnt_count_as_the_person_at_the_machine(host, local):
+    # A website pointing its own name at 127.0.0.1 connects from here, but its Host stays its own name.
+    assert _client_is_loopback(_at_this_machine(host)) is local
+
+
+def test_update_claim_refuses_a_rebound_name():
+    from routes.server_update_api import claim_update
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(claim_update(_at_this_machine(b"rebind.example:8420")))
+    assert e.value.status_code == 403
 
 
 def test_server_trusts_forwarded_headers_from_localhost_only():

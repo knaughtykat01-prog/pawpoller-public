@@ -47,7 +47,7 @@ def _account(conn, platform, handle, *, default=False, label=None):
     return cur.lastrowid
 
 
-def _queue_desktop_job(conn, *, story="Chosen", chapter=1, platform="fa", account_id=None):
+def _queue_desktop_job(conn, *, story="Standin", chapter=1, platform="fa", account_id=None):
     qid = posting_queries.add_to_queue(
         conn, story, chapter, platform, "post",
         account_id=account_id, requires="desktop",
@@ -64,7 +64,7 @@ class TestDescribeJobs:
         _queue_desktop_job(conn, account_id=acct)
         jobs = handoff.describe_jobs(conn)
         assert len(jobs) == 1
-        assert jobs[0]["story_name"] == "Chosen"
+        assert jobs[0]["story_name"] == "Standin"
         assert jobs[0]["platform"] == "fa"
 
     def test_the_account_travels_as_an_identity_not_an_id(self, conn):
@@ -94,7 +94,7 @@ class TestDescribeJobs:
 class TestImportJob:
     def _job(self, qid=99, handle="KnaughtyKat"):
         return {"origin_queue_id": qid, "action": "post", "content_type": "story",
-                "story_name": "Chosen", "chapter_index": 1, "platform": "fa",
+                "story_name": "Standin", "chapter_index": 1, "platform": "fa",
                 "account": {"platform": "fa", "handle": handle}, "overrides": {}}
 
     def test_import_creates_a_local_queue_row(self, conn):
@@ -103,7 +103,7 @@ class TestImportJob:
         assert result["imported"] is True
         row = conn.execute("SELECT * FROM posting_queue WHERE queue_id = ?",
                            (result["queue_id"],)).fetchone()
-        assert row["story_name"] == "Chosen"
+        assert row["story_name"] == "Standin"
         assert row["origin_queue_id"] == 99
         assert row["origin_server"] == "https://srv"
 
@@ -152,7 +152,7 @@ class TestApplyResult:
         return acct, _queue_desktop_job(conn, account_id=acct)
 
     def _result(self, qid, **kw):
-        base = {"origin_queue_id": qid, "platform": "fa", "story_name": "Chosen",
+        base = {"origin_queue_id": qid, "platform": "fa", "story_name": "Standin",
                 "chapter_index": 1, "content_type": "story", "success": True,
                 "external_id": "12345678",
                 "external_url": "https://furaffinity.net/view/12345678",
@@ -164,7 +164,7 @@ class TestApplyResult:
         acct, qid = self._setup(conn)
         out = handoff.apply_result(conn, self._result(qid))
         assert out["applied"] is True and out["pub_id"]
-        pub = posting_queries.get_publication_by_story(conn, "Chosen", 1, "fa", acct)
+        pub = posting_queries.get_publication_by_story(conn, "Standin", 1, "fa", acct)
         assert pub["external_id"] == "12345678"
         row = conn.execute("SELECT status FROM posting_queue WHERE queue_id = ?",
                            (qid,)).fetchone()
@@ -179,7 +179,7 @@ class TestApplyResult:
     def test_failure_records_no_publication(self, conn):
         acct, qid = self._setup(conn)
         handoff.apply_result(conn, self._result(qid, success=False, error="FA 503"))
-        assert posting_queries.get_publication_by_story(conn, "Chosen", 1, "fa", acct) is None
+        assert posting_queries.get_publication_by_story(conn, "Standin", 1, "fa", acct) is None
         row = conn.execute("SELECT status, last_error FROM posting_queue WHERE queue_id = ?",
                            (qid,)).fetchone()
         assert row["status"] == "failed" and "503" in row["last_error"]
@@ -241,7 +241,7 @@ class TestReporting:
         _account(conn, "fa", "KnaughtyKat", default=True)
         r = handoff.import_job(conn, {
             "origin_queue_id": 77, "action": "post", "content_type": "story",
-            "story_name": "Chosen", "chapter_index": 1, "platform": "fa",
+            "story_name": "Standin", "chapter_index": 1, "platform": "fa",
             "account": {"platform": "fa", "handle": "KnaughtyKat"}, "overrides": {}},
             "https://srv")
         posting_queries.update_queue_status(conn, r["queue_id"], status)
@@ -277,7 +277,7 @@ class TestReporting:
         row = handoff.pending_reports(conn)[0]
         payload = handoff.build_report(conn, row)
         assert payload["origin_queue_id"] == 77
-        assert payload["story_name"] == "Chosen" and payload["platform"] == "fa"
+        assert payload["story_name"] == "Standin" and payload["platform"] == "fa"
         assert payload["account"] == {"platform": "fa", "handle": "KnaughtyKat"}
         assert payload["success"] is True
         assert "account_id" not in payload

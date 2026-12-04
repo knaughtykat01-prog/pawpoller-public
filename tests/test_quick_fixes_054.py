@@ -156,7 +156,7 @@ def test_twitch_bad_signatures_log_once_a_minute(twitch, caplog):
 @pytest.mark.parametrize("site,referer,clears", [
     ("cross-site", None, False), ("same-site", None, False), ("same-origin", None, True), ("none", None, True),
     # a browser without Sec-Fetch-Site: only a referrer from this address counts (the ask page's own link)
-    (None, None, False), (None, "https://elsewhere.example/page", False), (None, "http://testserver/app-reset", True),
+    (None, None, False), (None, "https://elsewhere.example/page", False), (None, "http://127.0.0.1/app-reset", True),
 ])
 def test_app_reset_only_clears_from_this_site_or_a_typed_address(site, referer, clears):
     import dashboard

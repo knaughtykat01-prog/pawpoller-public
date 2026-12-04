@@ -7184,8 +7184,8 @@ const App = {
                     <details><summary>Exactly what would be sent</summary><pre class="tech-pre">${esc(JSON.stringify(preview, null, 1))}</pre></details>
                 </div>
                 <div class="wn-foot usage-ask-foot">
-                    <button class="btn usage-ask-btn" type="button" data-usage="no">No thanks</button>
-                    <button class="btn usage-ask-btn" type="button" data-usage="yes">Yes</button>
+                    <button class="btn usage-ask-btn" type="button" data-usage="no" disabled>No thanks</button>
+                    <button class="btn usage-ask-btn" type="button" data-usage="yes" disabled>Yes</button>
                 </div>
             </div>`;
         ov.classList.add('open');
@@ -7204,6 +7204,8 @@ const App = {
         document.addEventListener('keydown', onKey);
         ov.querySelector('#usage-ask-title').focus();         // focus the question, never a choice (FR-SEC-005)
         ov.querySelector('.wn-x').addEventListener('click', close);   // not now: no answer is saved
+        // It can open unprompted: a click already on its way mustn't land on an answer (SEC489).
+        setTimeout(() => ov.querySelectorAll('[data-usage]').forEach(b => { b.disabled = false; }), 600);
         ov.querySelectorAll('[data-usage]').forEach(btn => btn.addEventListener('click', async () => {
             ov.querySelectorAll('[data-usage]').forEach(b => { b.disabled = true; });
             const yes = btn.dataset.usage === 'yes';

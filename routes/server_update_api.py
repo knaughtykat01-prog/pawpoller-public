@@ -91,8 +91,8 @@ async def claim_update(request: Request) -> dict:
     Auth-exempt in the middleware (the agent has no cookie); the loopback check IS the gate.
     Atomically records the agent heartbeat and returns+clears any pending request.
     """
-    host = request.client.host if request.client else ""
-    if host not in ("127.0.0.1", "::1", "localhost"):
+    from dashboard import _client_is_loopback
+    if not _client_is_loopback(request):
         raise HTTPException(403, "This endpoint is reachable only from the server's own host.")
 
     try:

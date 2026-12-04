@@ -161,6 +161,16 @@ def test_value_must_be_bool(S):
     assert "consent_records" not in S
 
 
+def test_error_report_value_must_be_bool(S):
+    # SEC079 (1): the text "false" must not save a yes for error reports.
+    c = _client()
+    for bad in ("false", "true", 0, 1, None):
+        assert c.post("/api/tech/consent", json={"value": bad}).status_code == 400, bad
+    assert "consent_records" not in S and "tech_reports" not in S
+    assert c.post("/api/tech/consent", json={"value": True}).json()["consent"] is True
+    assert c.post("/api/tech/consent", json={"value": False}).json()["consent"] is False
+
+
 def test_bad_where_refused(S):
     c = _client()
     for bad in ("bell", 5, ["ask"]):

@@ -8,7 +8,7 @@ database all crossed; the story archive moved only through `pawsync`/`pawpull`,
 two maintainer shell scripts. So a desktop restored from the server came back
 **unable to post anything** — proved live when an uninstall wiped
 `%APPDATA%/PawPoller/story-archive` and a queued FurAffinity job failed with
-`Story folder not found: …\\story-archive\\Chosen`.
+`Story folder not found: …\\story-archive\\Standin`.
 
 Two things had to be got right rather than copied:
 
@@ -55,7 +55,7 @@ def _story(root: Path, name: str, *, master: str = "# Story\n") -> Path:
 def test_derived_but_needed_trees_still_travel(tmp_path):
     """`HTML/` is derived, and it must cross anyway: the posters upload those
     files directly and the server cannot regenerate them."""
-    d = _story(tmp_path, "Chosen")
+    d = _story(tmp_path, "Standin")
     files = {p.relative_to(d).as_posix()
              for p in core.iter_mirrored_files(d, d, include=core.is_mirrored_story_file)}
     assert "HTML/out.html" in files
@@ -65,14 +65,14 @@ def test_derived_but_needed_trees_still_travel(tmp_path):
 def test_backups_do_not_travel(tmp_path):
     """The artwork rule would carry `Backups/`. The archive rule must not —
     and that difference is why the two cannot share a predicate."""
-    d = _story(tmp_path, "Chosen")
+    d = _story(tmp_path, "Standin")
     files = {p.relative_to(d).as_posix()
              for p in core.iter_mirrored_files(d, d, include=core.is_mirrored_story_file)}
     assert not any(f.startswith("Backups/") for f in files)
 
 
 def test_bak_files_do_not_travel(tmp_path):
-    d = _story(tmp_path, "Chosen")
+    d = _story(tmp_path, "Standin")
     files = {p.name for p in core.iter_mirrored_files(d, d,
                                                      include=core.is_mirrored_story_file)}
     assert not any(".bak." in f for f in files)
@@ -80,7 +80,7 @@ def test_bak_files_do_not_travel(tmp_path):
 
 def test_dotfiles_never_travel_whatever_the_store(tmp_path):
     """`.vault_key` must not cross in any store."""
-    d = _story(tmp_path, "Chosen")
+    d = _story(tmp_path, "Standin")
     (d / ".vault_key").write_text("secret", encoding="utf-8")
     files = {p.name for p in core.iter_mirrored_files(d, d,
                                                      include=core.is_mirrored_story_file)}
@@ -97,7 +97,7 @@ def test_the_rule_is_delegated_not_restated():
 
 def test_the_two_predicates_genuinely_disagree(tmp_path):
     """Guard against someone 'simplifying' them into one."""
-    d = _story(tmp_path, "Chosen")
+    d = _story(tmp_path, "Standin")
     backup = d / "Backups" / "old.md"
     assert core.is_mirrored_file(backup, d) is True
     assert core.is_mirrored_story_file(backup, d) is False
@@ -106,7 +106,7 @@ def test_the_two_predicates_genuinely_disagree(tmp_path):
 # ── manifest + packing ───────────────────────────────────────────
 
 def test_a_story_manifest_reports_only_canonical_files(tmp_path):
-    _story(tmp_path, "Chosen")
+    _story(tmp_path, "Standin")
     m = core.build_manifest(tmp_path, detail=True, include=core.is_mirrored_story_file)
     paths = {f["path"] for f in m["folders"][0]["files"]}
     assert "Markdown/MASTER.md" in paths
@@ -114,17 +114,17 @@ def test_a_story_manifest_reports_only_canonical_files(tmp_path):
 
 
 def test_packing_a_story_folder_honours_the_rule(tmp_path):
-    d = _story(tmp_path, "Chosen")
-    blob = core.pack_folder(d, arcname="Chosen", include=core.is_mirrored_story_file)
+    d = _story(tmp_path, "Standin")
+    blob = core.pack_folder(d, arcname="Standin", include=core.is_mirrored_story_file)
     with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as t:
         names = t.getnames()
-    assert "Chosen/Markdown/MASTER.md" in names
+    assert "Standin/Markdown/MASTER.md" in names
     assert not any("Backups" in n for n in names)
 
 
 def test_per_file_story_fetch_cannot_smuggle_an_excluded_file(tmp_path):
     """Asking for `Backups/old.md` by name must not bypass the rule."""
-    d = _story(tmp_path, "Chosen")
+    d = _story(tmp_path, "Standin")
     blob = core.pack_folder_files(d, ["Backups/old.md"],
                                   include=core.is_mirrored_story_file)
     with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as t:
@@ -134,7 +134,7 @@ def test_per_file_story_fetch_cannot_smuggle_an_excluded_file(tmp_path):
 @pytest.mark.parametrize("bad", ["../escape.md", "/etc/passwd",
                                  "C:" + chr(92) + "x", "a/../../x"])
 def test_story_paths_use_the_same_traversal_guard(tmp_path, bad):
-    d = _story(tmp_path, "Chosen")
+    d = _story(tmp_path, "Standin")
     with pytest.raises(core.MirrorSecurityError):
         core.pack_folder_files(d, [bad], include=core.is_mirrored_story_file)
 
@@ -175,12 +175,12 @@ def _fake_client(remote_manifest, art_root, story_root):
 
 def test_a_missing_story_is_pulled_down(monkeypatch, tmp_path):
     """The scenario that prompted this: the desktop's story archive is gone and
-    a queued FA post cannot find `Chosen`."""
+    a queued FA post cannot find `Standin`."""
     import asyncio
     from routes import mirror_api
 
     remote_art, remote_story = tmp_path / "ra", tmp_path / "rs"
-    remote_art.mkdir(); _story(remote_story, "Chosen")
+    remote_art.mkdir(); _story(remote_story, "Standin")
     local_art, local_story = tmp_path / "la", tmp_path / "ls"
     local_art.mkdir(); local_story.mkdir()
 
@@ -198,9 +198,9 @@ def test_a_missing_story_is_pulled_down(monkeypatch, tmp_path):
 
     assert summary["stories"]["fetched"] == 1
     assert summary["stories"]["failed"] == []
-    assert (local_story / "Chosen" / "Markdown" / "MASTER.md").is_file()
+    assert (local_story / "Standin" / "Markdown" / "MASTER.md").is_file()
     # And the rule held on the way in.
-    assert not (local_story / "Chosen" / "Backups").exists()
+    assert not (local_story / "Standin" / "Backups").exists()
 
 
 def test_an_older_server_is_reported_as_skipped_not_synced(monkeypatch, tmp_path):
@@ -234,7 +234,7 @@ def test_a_dry_run_reports_both_stores(monkeypatch, tmp_path):
     from routes import mirror_api
 
     remote_art, remote_story = tmp_path / "ra", tmp_path / "rs"
-    remote_art.mkdir(); _story(remote_story, "Chosen")
+    remote_art.mkdir(); _story(remote_story, "Standin")
     local_art, local_story = tmp_path / "la", tmp_path / "ls"
     local_art.mkdir(); local_story.mkdir()
     remote = {"artwork": core.build_manifest(remote_art, detail=True),
@@ -248,8 +248,8 @@ def test_a_dry_run_reports_both_stores(monkeypatch, tmp_path):
     summary = asyncio.run(mirror_api._run_pull(
         "https://s", "k", dry_run=True, include_db=False, include_media=False,
         only=None, push_first=False))
-    assert summary["stories_plan"]["fetch"] == ["Chosen"]
-    assert not (local_story / "Chosen").exists(), "a dry run must write nothing"
+    assert summary["stories_plan"]["fetch"] == ["Standin"]
+    assert not (local_story / "Standin").exists(), "a dry run must write nothing"
 
 
 def test_the_two_stores_share_one_loop():

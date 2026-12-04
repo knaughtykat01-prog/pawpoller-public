@@ -156,6 +156,7 @@ window.Commissions = {
         let c;
         try {
             c = await API.getCommission(id);
+            if (App._stale(_rt)) return;
         } catch (err) {
             if (App._stale(_rt)) return;
             document.getElementById('comm-detail').innerHTML =

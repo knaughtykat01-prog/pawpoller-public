@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
 from database import posting_queries
 from database.db import get_connection
 
@@ -44,6 +46,15 @@ def test_unconfirmed_never_back_to_pending(monkeypatch):
                              "retry_queued": False, "error": "sent, not found in the gallery"})
     assert row["status"] == "failed"
     assert "unconfirmed" in (row["last_error"] or "").lower()
+
+
+@pytest.mark.parametrize("error", ["Chapter 2: its file wasn't found", "stopped at the Cloudflare bot check",
+                                   "already uploaded (id 5) but metadata PATCH failed"])
+def test_an_error_no_retry_can_fix_is_not_put_back(monkeypatch, error):
+    # SEC489 (3): the manager declines to retry these, so the row mustn't be tried again either.
+    row = _run(monkeypatch, {"platform": "ib", "success": False, "retry_queued": False, "error": error})
+    assert row["status"] == "failed"
+    assert row["attempts"] == 1
 
 
 def test_plain_failure_still_retries_inline(monkeypatch):

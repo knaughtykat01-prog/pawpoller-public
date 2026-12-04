@@ -57,6 +57,12 @@ _PERMANENT_ERROR_MARKERS = (
 )
 
 
+def is_permanent_error(error: str | None) -> bool:
+    """A failure no retry can repair (``_PERMANENT_ERROR_MARKERS``)."""
+    low = (error or "").lower()
+    return any(m in low for m in _PERMANENT_ERROR_MARKERS)
+
+
 _MAX_RETRY_ATTEMPTS = 3
 
 

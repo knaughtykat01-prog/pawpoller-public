@@ -105,7 +105,7 @@ class TestStripChapterPrefixAO3(unittest.TestCase):
 
     def test_no_prefix_preserved(self):
         self.assertEqual(self.fn("The Counter"), "The Counter")
-        self.assertEqual(self.fn("Late Shift"), "Late Shift")
+        self.assertEqual(self.fn("Sample Story"), "Sample Story")
 
     def test_empty_and_none_safe(self):
         self.assertEqual(self.fn(""), "")
@@ -165,7 +165,7 @@ class TestExtractWorkFormFields(unittest.TestCase):
     <form action="/works/123" method="post">
       <input type="hidden" name="authenticity_token" value="csrf-xyz-456">
       <input type="hidden" name="_method" value="patch">
-      <input type="text" name="work[title]" value="Late Shift">
+      <input type="text" name="work[title]" value="Sample Story">
       <textarea name="work[summary]">A story about patterns.</textarea>
       <input type="text" name="work[freeform_string]" value="raccoon, wolf, slow burn">
       <input type="checkbox" name="work[archive_warning_strings][]" value="No Archive Warnings Apply" checked>
@@ -194,7 +194,7 @@ class TestExtractWorkFormFields(unittest.TestCase):
     def test_sqw_extracts_text_inputs(self):
         _, fields = self.sqw_fn(self._SAMPLE_FORM)
         d = dict(fields)
-        self.assertEqual(d["work[title]"], "Late Shift")
+        self.assertEqual(d["work[title]"], "Sample Story")
         self.assertEqual(d["work[freeform_string]"], "raccoon, wolf, slow burn")
         self.assertEqual(d["work[fandom_string]"], "Original Work")
         self.assertEqual(d["work[relationship_string]"], "Ryan/Silas")

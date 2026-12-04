@@ -700,7 +700,12 @@ def _sensitive_when_open(request: Request) -> bool:
 
 def _client_is_loopback(request: Request) -> bool:
     host = request.client.host if request.client else ""
-    return host in ("127.0.0.1", "::1", "localhost")
+    if host not in ("127.0.0.1", "::1", "localhost"):
+        return False
+    # DNS rebinding: a website pointing its own name at 127.0.0.1 connects from here, but keeps its own Host.
+    name = (request.headers.get("host") or "").lower()
+    name = name if name.endswith("]") else name.rsplit(":", 1)[0]
+    return name.strip("[]") in ("", "localhost", "127.0.0.1", "::1", "0.0.0.0")   # 0.0.0.0: printed at start-up
 
 
 @app.middleware("http")

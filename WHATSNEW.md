@@ -2,6 +2,16 @@
 
 Generated from the release notes: each version's plain-language summary.
 
+## [4.93.2] - 2026-12-04 - Fixes held back since November
+
+> - Leaving a page before it finished loading no longer causes an error.
+> - The "count this copy" question now ignores a click that was already on its way when it opened.
+> - A queued post that fails for a reason another try can't fix, such as a missing file, now stops instead of trying again.
+> - A post a site already accepted is no longer sent again, so it can't appear twice.
+> - A SoFurry update with nothing to send now says so instead of reporting success.
+> - The error reports setting now saves only a real yes or no.
+> - A website that points its own address at your computer is no longer treated as you, sitting at that computer.
+
 ## [4.93.1] - 2026-12-02 - Posting switch fixes
 
 > - When posting is switched off, the Scheduled page now has a "Turn posting on" button right there.
@@ -219,14 +229,3 @@ Generated from the release notes: each version's plain-language summary.
 > - Scheduling a story's chapters turns away a malformed request straight away.
 > - Sending your PawPoller straight to a hosted seat no longer fills the seat's log with an error when the line drops for a moment.
 > - Newgrounds milestone alerts now count your Newgrounds work, and Newgrounds activity alerts follow the Newgrounds switch, not the SoFurry one.
-
-## [4.88.3] - 2026-10-29 - Smoother posting flows
-
-> - Scheduling a piece of art for later works again (it stopped with a server error).
-> - Posting several pieces at once works out the plan as soon as it opens, so Queue no longer waits for Preview.
-> - Posting several pieces at once unticks a default site every piece is already on, and says which.
-> - When one chapter can't go to a site, scheduling a story can leave just that chapter off and keep the rest.
-> - A failed post's badge now says whether PawPoller will try again by itself, and the failure scrolls into view.
-> - Syncing an edit to your sites no longer pops a "new version available" message.
-> - On a phone, a box you scroll to no longer hides behind the bottom bar.
-> - The time-zone offer no longer covers a dialog's buttons.
