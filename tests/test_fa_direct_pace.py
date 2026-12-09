@@ -65,6 +65,13 @@ def test_a_stored_piece_with_no_views_counts_as_never_read():
     assert 1001 in _direct_ids_to_read(GALLERY, stored, NOW, False)
 
 
+def test_a_last_read_ahead_of_the_clock_counts_as_never_read():
+    """SEC092 (1): with the clock set back, a piece read "tomorrow" was never due until the clock passed it."""
+    stored = _stored(4)
+    stored[1001] = (_ago(-30), 5)                # 30 hours ahead of now
+    assert 1001 in _direct_ids_to_read(GALLERY, stored, NOW, False)
+
+
 def test_force_full_reads_everything():
     assert _direct_ids_to_read(GALLERY, _stored(1), NOW, True) == GALLERY
 

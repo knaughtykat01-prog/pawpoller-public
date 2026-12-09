@@ -211,7 +211,7 @@ def import_artwork(platform: str, submission_id: str) -> dict:
     cfg = PLATFORM_TABLES.get(platform)
     if not cfg:
         raise ValueError(f"Unknown platform: {platform}")
-    if platform == "pat" and not _PAT_ID.match(str(submission_id)):       # spec 087: digits only, a stored post
+    if platform == "pat" and not _PAT_ID.fullmatch(str(submission_id)):    # spec 087: digits only (SEC087 (12): fullmatch)
         raise ValueError("That isn't a Patreon post PawPoller has read.")
 
     existing = find_existing(platform, submission_id)
@@ -370,7 +370,7 @@ def import_artwork(platform: str, submission_id: str) -> dict:
 
 # -- Patreon (spec 087) --------------------------------------------------------
 
-_PAT_ID = re.compile(r"^\d{1,20}$")
+_PAT_ID = re.compile(r"\d{1,20}")
 
 
 def _import_pat(d: dict, submission_id: str, cfg: dict) -> dict:

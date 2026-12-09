@@ -1648,7 +1648,7 @@ window.Masterpieces = {
         });
         extraByCode.th = { character_ids: (cats.th || {}).character_ids || [] };   // spec 062: the Toyhouse picker
         const _d = this._detail || {};      // spec 084: Patreon's saved choices + the piece's rating and renders
-        extraByCode.pat = { ...(cats.pat || {}), _ctx: { rating: _d.rating || '', renders: (_d.variants || [])
+        extraByCode.pat = { ...(cats.pat || {}), _ctx: { rating: _d.rating || '', pickNeeded: !!(m.pat_pick_needed || _d.pat_pick_needed), renders: (_d.variants || [])
             .filter(v => v && v.key).map(v => ({ key: v.key, label: v.label || v.key, rating: v.rating || _d.rating || '' })) } };
         window.Artwork._renderPlatformRows(host, optsByCode, extraByCode);
         if (window.Artwork._applyMediaGating) window.Artwork._applyMediaGating('#mp-detail-platforms', (this._detail || {}).image || '', (this._detail || {}).rating || '', ((this._detail || {}).media || {}).bytes || 0);   // 4.18.0 kind, 4.21.0 rating

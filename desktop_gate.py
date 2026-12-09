@@ -222,7 +222,7 @@ def mark_standalone(window, start_url: str) -> None:
 
 def mark_site_page(window) -> None:
     """A window showing another site's pages (FA journal, a sign-in): its alerts aren't shown (SEC4810 (1)).
-    pywebview turns a page's alert() into a native Windows message box before any guard runs."""
+    pywebview turns a page's alert() into a native message box before any guard runs (WebView2 and Qt)."""
     window._pp_site_page = True
 
 
@@ -404,10 +404,29 @@ def _patch_qt(qt) -> None:
         _qt_refuse_schemes(qt, page)
     page_cls.__init__ = __init__
     page_cls._pp_patched = True
+    if hasattr(qt, "QMessageBox") and not getattr(qt.QMessageBox, "_pp_wrapped", False):
+        qt.QMessageBox = _SiteAlertBox(qt.QMessageBox)
     # Qt's bridge slot parses the page's JSON before the guard sees it; PyQt aborts the app on an exception that
     # escapes a slot unless sys.excepthook is set (research R7, tasks review). Log instead.
     if sys.excepthook is sys.__excepthook__:
         sys.excepthook = _log_unhandled
+
+
+class _SiteAlertBox:
+    """SEC4811 (2): Qt's bridge shows a page's alert() with QMessageBox.information before any guard runs. A site's
+    page (mark_site_page) gets none. Every other use of QMessageBox passes through unchanged."""
+    _pp_wrapped = True
+
+    def __init__(self, box):
+        self._box = box
+
+    def __getattr__(self, name):
+        return getattr(self._box, name)
+
+    def information(self, parent, *a, **k):
+        if getattr(getattr(parent, "pywebview_window", None), "_pp_site_page", False):
+            return None
+        return self._box.information(parent, *a, **k)
 
 
 def _log_unhandled(kind, value, tb) -> None:

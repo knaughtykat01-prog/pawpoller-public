@@ -533,6 +533,9 @@ class PatClient:
             if not nxt or nxt == cursor:
                 break
             cursor = nxt
+        else:
+            # SEC087 (5): the read stopped at the cap with more posts left, which nothing said before
+            logger.warning("Patreon: read the newest %d posts; older posts aren't listed or polled.", len(out))
         return out
 
     async def post_pictures(self, post_id: str) -> dict:

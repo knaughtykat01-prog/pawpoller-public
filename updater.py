@@ -271,6 +271,16 @@ def _resolve_source_dir(extract_dir: Path, exe_name: str) -> Path:
 _UPDATE_EXIT_GRACE_SECONDS = 5
 
 
+# UPDTIMEOUTPATH: by full path. On a PATH with Git's tools ahead of System32, a bare `timeout` is GNU's, which fails
+# at once, and robocopy then meets the still-running exe (the 3.0.0 incident). cmd expands %SystemRoot% as it runs.
+BAT_WAIT = r'"%SystemRoot%\System32\timeout.exe" /t {} /nobreak > nul'
+
+
+def bat_path(p) -> str:
+    """A path for a .bat line: cmd expands `%NAME%` even inside quotes, and `%` is legal in a folder name (SEC096 (3))."""
+    return str(p).replace("%", "%%")
+
+
 def _build_update_bat(source_dir, app_dir, exe_name: str, signin: bool = False) -> str:
     """The self-update batch script (Windows). The running .exe can't overwrite
     itself, so this detached script:
@@ -289,8 +299,9 @@ def _build_update_bat(source_dir, app_dir, exe_name: str, signin: bool = False) 
       5. `del "%~f0"` — the script deletes itself.
     /R:2 /W:2 bounds robocopy's retries (its default is /R:1000000 /W:30, which
     would hang the updater forever on a single AV-locked file)."""
+    source_dir, app_dir, exe_name = bat_path(source_dir), bat_path(app_dir), bat_path(exe_name)
     return f"""@echo off
-timeout /t {_UPDATE_EXIT_GRACE_SECONDS} /nobreak > nul
+{BAT_WAIT.format(_UPDATE_EXIT_GRACE_SECONDS)}
 robocopy "{source_dir}\\_internal" "{app_dir}\\_internal" /MIR /R:2 /W:2 /NP
 robocopy "{source_dir}" "{app_dir}" /E /XD _internal data logs /R:2 /W:2 /NP
 start "" "{app_dir}\\{exe_name}"{" " + config.SIGNIN_ARG if signin else ""}
@@ -458,9 +469,9 @@ exec {_exe}
     # double quotes, so quoting alone does not protect the Windows branch —
     # doubling is what escapes a literal percent in a batch file.
     bat = exe.parent / "_relaunch.bat"
-    _exe = str(exe).replace("%", "%%")
+    _exe = bat_path(exe)
     bat.write_text(f"""@echo off
-timeout /t {_UPDATE_EXIT_GRACE_SECONDS} /nobreak > nul
+{BAT_WAIT.format(_UPDATE_EXIT_GRACE_SECONDS)}
 start "" "{_exe}"
 del "%~f0"
 """, encoding="utf-8")

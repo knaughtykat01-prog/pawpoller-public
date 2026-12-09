@@ -2,6 +2,24 @@
 
 Generated from the release notes: each version's plain-language summary.
 
+## [4.93.3] - 2026-12-08 - Inkbunny rating fix and small fixes
+
+> - Adult posts to Inkbunny are no longer marked "Strong Violence".
+> - A post already on Inkbunny keeps that mark until you edit it there or update it from PawPoller.
+> - A wrong password when you turn two-step sign-in on or off now counts toward the sign-in lockout.
+> - Resetting your password from the console no longer turns two-step sign-in off while PawPoller is running.
+> - The Start menu repair asks about each menu only once.
+> - Updating and uninstalling work in a folder with a % in its name.
+> - Saving settings tries again for a moment when another program has the file open.
+> - Full Resync on FurAffinity reads every FA account, not only the main one.
+> - A post that fails at once now tells you to fix the problem and post it again.
+> - The Posting defaults card is now at the top of a persona's page, and Quick publish links to it.
+> - On an imported Patreon post that needs it, the Patreon panel asks you to choose who sees it.
+> - A desktop that copies its server's library no longer sends the server's scheduled posts a second time.
+> - On Linux, PawPoller asks the keyring once more at sign-in before it gives up on your saved logins.
+> - The Diagnostics checks now test what PawPoller really uses.
+> - Several small security fixes: other web sites in your browser, Mastodon server addresses, announcements and Patreon pictures.
+
 ## [4.93.2] - 2026-12-04 - Fixes held back since November
 
 > - Leaving a page before it finished loading no longer causes an error.
@@ -216,16 +234,3 @@ Generated from the release notes: each version's plain-language summary.
 > - AO3 and SquidgeWorld now post stories at the right rating: Teen and Not Rated stories no longer go up as General.
 > - Updating a story on AO3 or SquidgeWorld never lowers the rating of the live work.
 > - A post that went up without the site sending back a link is no longer retried, so it can't be posted twice.
-
-## [4.88.4] - 2026-11-01 - Toyhouse, and Inkbunny posts first time
-
-> - New: Toyhouse. Post pictures to your characters, and see each character's favourites, comments and image count.
-> - Add Toyhouse from the Accounts page; it isn't offered in the setup steps yet. Toyhouse literature isn't supported yet.
-> - Posting a piece now asks which version to post, with the one you're looking at already ticked.
-> - Scheduling a piece posts the version you chose, and the scheduled list says which one.
-> - A piece's scheduled list names the site each post goes to (it showed only the time).
-> - Posting to Inkbunny no longer fails once with a "session" error before going through on the retry.
-> - Posting to X now says in the log whether it worked.
-> - Scheduling a story's chapters turns away a malformed request straight away.
-> - Sending your PawPoller straight to a hosted seat no longer fills the seat's log with an error when the line drops for a moment.
-> - Newgrounds milestone alerts now count your Newgrounds work, and Newgrounds activity alerts follow the Newgrounds switch, not the SoFurry one.

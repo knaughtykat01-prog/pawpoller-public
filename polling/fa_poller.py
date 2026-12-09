@@ -262,7 +262,13 @@ def _direct_ids_to_read(gallery_ids: list[int], stored: dict[int, tuple], now: d
     # shortcut: a piece whose page never reads keeps its old time and its place at the front, so a sixth or more
     # of the older pieces failing on every poll would take the whole slice. The sign is the "read N of M (K asked
     # for)" warning repeating; upgrade to taking part of the slice from the other end of `due` if that is seen.
-    due = sorted((stored[i][0] or "", i) for i in older if (stored[i][0] or "") <= cutoff)
+    now_s = now.strftime("%Y-%m-%d %H:%M:%S")
+
+    def last_read(i):                   # SEC092 (1): a time ahead of the clock (it was set back) counts as never read
+        t = stored[i][0] or ""
+        return "" if t > now_s else t
+
+    due = sorted((last_read(i), i) for i in older if last_read(i) <= cutoff)
     read.update(i for _, i in due[:-(-len(older) // FA_DIRECT_SLICES)])
     return [i for i in gallery_ids if i in read]
 

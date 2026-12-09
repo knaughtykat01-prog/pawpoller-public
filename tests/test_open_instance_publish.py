@@ -34,6 +34,8 @@ PUBLISH = [
     ("put", "/api/comments/templates"),
     # 4.93.1 (POSTPAUSE): the posting switch is in this save; switching it on sends everything that waits.
     ("post", "/api/posting/settings"),
+    # SEC084 (2): an Inbox reply goes live on the site.
+    ("post", "/api/inbox/reply"),
 ]
 
 

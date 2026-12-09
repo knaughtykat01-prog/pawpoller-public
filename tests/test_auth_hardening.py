@@ -74,6 +74,23 @@ def test_disable_accepts_backup_code_when_authenticator_lost():
     assert not config.get_settings().get("auth_totp_backup_codes")   # cleared
 
 
+def test_2fa_routes_count_a_wrong_password_and_a_wrong_off_code(monkeypatch):
+    """SEC4924 (1), TOTPOFFHINT: a stolen session can't guess the password, or the code that turns 2FA off,
+    on these routes without tripping the sign-in lockout."""
+    import dashboard
+    _configure()
+    c = _client()
+    _enable_2fa(c)
+    hits = []
+    monkeypatch.setattr(dashboard, "_record_auth_failure", lambda host: hits.append(host))
+    assert c.post("/api/auth/totp-enable", json={"code": "123456", "password": "nope"}).status_code == 401
+    assert c.post("/api/auth/totp-backup-codes/regenerate", json={"password": "nope"}).status_code == 401
+    assert c.post("/api/auth/totp-disable", json={"password": "nope", "code": "000000"}).status_code == 401
+    assert len(hits) == 3
+    assert c.post("/api/auth/totp-disable", json={"password": "pw12345678", "code": "x"}).status_code == 400
+    assert len(hits) == 4 and config.get_settings().get("auth_totp_enabled") is True
+
+
 def test_setup_gate_refuses_remote_allows_override(monkeypatch):
     c = _client()   # unconfigured (fresh per-test settings)
     body = {"username": "admin", "password": "password1", "confirm": "password1"}

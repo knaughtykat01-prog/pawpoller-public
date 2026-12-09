@@ -1250,6 +1250,7 @@ window.Artwork = {
                     <div style="margin-top:.7rem;">
                         <div class="muted" style="font-size:.85rem;margin-bottom:.3rem;">Going to (tap to toggle):</div>
                         <div id="qp-platforms" class="qp-platforms" style="display:flex;flex-wrap:wrap;gap:.4rem;"></div>
+                        <p id="qp-usual" class="muted" style="font-size:.8rem;margin:.35rem 0 0;" hidden></p>
                     </div>
                     <div class="field-row" style="margin-top:.7rem;display:flex;gap:.8rem;flex-wrap:wrap;">
                         <label class="field" style="flex:0 0 auto;">Rating
@@ -1520,6 +1521,15 @@ window.Artwork = {
                 chip.style.opacity = on ? '1' : '.5';
             }));
         if (this._pendingFile) this._qpApplyMediaGating(this._pendingFile.name);   // 4.18.0
+        // POSTDEFAULTS: the persona's usual sites were reached only by avatar → Accounts → the persona's name.
+        const usual = document.getElementById('qp-usual');
+        if (usual) {
+            const pid = presetId.startsWith('p') ? presetId.slice(1) : '';
+            usual.hidden = !pid;
+            usual.innerHTML = pid ? `<a href="#/persona/${encodeURIComponent(pid)}">Change the usual sites</a>` +
+                (saved.off ? ' · This browser remembers the sites you last published to, and that comes before the usual sites.' : '')
+                : '';
+        }
     },
 
     _qpCheckedPlatforms() {

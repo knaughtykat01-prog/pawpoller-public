@@ -545,25 +545,20 @@ async def t_bsky_auth(ctx: TestContext) -> None:
     test_id="platforms.bsky.discovery",
     name="Bluesky — feed discovery",
     category="Platforms — Polling Discovery",
-    description="Fetch the first page of getAuthorFeed.",
+    description="List the account's posts, as the poll does (get_all_post_uris).",
     requires_creds=["bsky_identifier", "bsky_app_password"],
-    timeout_seconds=30.0,
+    timeout_seconds=60.0,
 )
 async def t_bsky_discovery(ctx: TestContext) -> None:
+    # DIAGSTALE (4): it looked for methods BskyClient never had, so it skipped every time.
     from clients.bsky.client import BskyClient
 
     s = config.get_settings()
     async with BskyClient(s["bsky_identifier"], s["bsky_app_password"]) as cli:
-        await cli.ensure_logged_in()
-        method = (
-            getattr(cli, "get_author_feed", None)
-            or getattr(cli, "list_posts", None)
-            or getattr(cli, "get_posts_page", None)
-        )
-        if method is None:
-            raise ctx.skip("no feed method exposed on BskyClient")
-        items = await method(s["bsky_identifier"])
-        ctx.detail("post_count", len(items) if hasattr(items, "__len__") else None)
+        assert await cli.ensure_logged_in(), "Bluesky sign-in failed"
+        items = await cli.get_all_post_uris()
+        assert isinstance(items, list), "Bluesky post list is not a list"
+        ctx.detail("post_count", len(items))
 
 
 # ── X / Twitter ──────────────────────────────────────────────────────
@@ -591,21 +586,18 @@ async def t_tw_auth(ctx: TestContext) -> None:
     test_id="platforms.tw.discovery",
     name="X / Twitter — tweet discovery",
     category="Platforms — Polling Discovery",
-    description="Resolve user + fetch first page of UserTweets.",
+    description=("Resolve the user and read the follower count. The timeline itself is read by the poll: "
+                 "reading all of it here would spend X's request allowance."),
     requires_creds=["tw_auth_token", "tw_ct0", "tw_target_user"],
     timeout_seconds=30.0,
 )
 async def t_tw_discovery(ctx: TestContext) -> None:
+    # DIAGSTALE (4): it looked for methods TWClient never had, so it skipped every time.
     from clients.tw.client import TWClient
 
     s = config.get_settings()
     async with TWClient(s["tw_auth_token"], s["tw_ct0"], s["tw_target_user"]) as cli:
-        method = (
-            getattr(cli, "get_user_tweets", None)
-            or getattr(cli, "list_user_tweets", None)
-            or getattr(cli, "get_tweets_page", None)
-        )
-        if method is None:
-            raise ctx.skip("no tweets method exposed on TWClient")
-        items = await method(s["tw_target_user"])
-        ctx.detail("tweet_count", len(items) if hasattr(items, "__len__") else None)
+        uid = await cli.user_id_for(s["tw_target_user"])
+        assert uid, "X did not resolve the account"
+        ctx.detail("user_id_found", True)
+        ctx.detail("followers", await cli.get_follower_count())

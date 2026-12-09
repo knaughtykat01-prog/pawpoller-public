@@ -526,6 +526,26 @@ def stage_pending_snapshot(db_path: Path, payload: bytes) -> dict:
     return check
 
 
+def hold_pulled_sends(db_path: Path) -> int:
+    """SEC100 (2): a desktop's pulled snapshot holds the server's waiting sends, and the server still sends them.
+    In the staged copy they become requires='server' (a desktop's scheduler never claims one) and failed paired
+    comments lose their automatic retry (Retry by hand still works). Returns how many rows were held."""
+    conn = sqlite3.connect(str(pending_snapshot_path(db_path)), timeout=30)
+    try:
+        have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        n = 0
+        if "posting_queue" in have:
+            n += conn.execute("UPDATE posting_queue SET requires = 'server' "
+                              "WHERE status = 'pending' AND requires != 'server'").rowcount
+        if "paired_comments" in have:
+            n += conn.execute("UPDATE paired_comments SET next_try_at = '' "
+                              "WHERE status = 'failed' AND next_try_at != ''").rowcount
+        conn.commit()
+        return n
+    finally:
+        conn.close()
+
+
 def apply_pending_snapshot(db_path: Path) -> dict | None:
     """Swap in a pulled snapshot, if one is waiting. Call before opening the DB.
 

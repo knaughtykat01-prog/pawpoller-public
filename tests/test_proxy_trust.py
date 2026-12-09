@@ -38,6 +38,15 @@ def test_dns_rebinding_doesnt_count_as_the_person_at_the_machine(host, local):
     assert _client_is_loopback(_at_this_machine(host)) is local
 
 
+@pytest.mark.parametrize("site,local", [(b"same-origin", True), (b"none", True), (None, True),
+                                       (b"cross-site", False), (b"same-site", False), (b"Cross-Site", False)])
+def test_another_web_site_in_the_browser_is_not_the_person_at_the_machine(site, local):
+    """SEC4891 (1): a page on another site can post to 127.0.0.1 with Host 127.0.0.1 (before an account exists, a
+    backup to /api/backup/import). The browser's Sec-Fetch-Site says where it came from; a local tool sends none."""
+    headers = [(b"host", b"127.0.0.1:8420")] + ([(b"sec-fetch-site", site)] if site else [])
+    assert _client_is_loopback(Request({"type": "http", "client": ("127.0.0.1", 5000), "headers": headers})) is local
+
+
 def test_update_claim_refuses_a_rebound_name():
     from routes.server_update_api import claim_update
     with pytest.raises(HTTPException) as e:

@@ -1184,13 +1184,15 @@ def test_pat_post_counts():
     assert len(fake.calls("GET", "/api/posts")) == 2                    # the stuck cursor stopped it
 
 
-def test_pat_post_page_cap(monkeypatch):
+def test_pat_post_page_cap(monkeypatch, caplog):
     monkeypatch.setattr(patc, "MAX_POST_PAGES", 3)
     fake = FakePatreon()
     fake.post_pages = {(f"c{i}" if i else ""): ([{"type": "post", "id": str(800 + i), "attributes": {}}], f"c{i + 1}")
                        for i in range(10)}
-    out = run(_with(fake, lambda c: c.posts("111")))
+    with caplog.at_level("WARNING", logger="clients.pat.client"):
+        out = run(_with(fake, lambda c: c.posts("111")))
     assert len(out) == 3 and len(fake.calls("GET", "/api/posts")) == 3
+    assert "read the newest 3 posts" in caplog.text            # SEC087 (5): the cap is said, not silent
 
 
 def test_pat_comment_keeps_only_name_text_ids():

@@ -111,7 +111,7 @@ class InkbunnyClient:
         self.user_id = result.user_id
 
         # Unlock all content ratings so searches return the full catalogue.
-        # tag[2]=Violence, tag[3]=Sexual, tag[4]=Strong Violence, tag[5]=Strong Sexual.
+        # tag[2]=Nudity, tag[3]=Violence, tag[4]=Sexual Themes, tag[5]=Strong Violence (Inkbunny's API page).
         # Without this call, the API only returns General-rated submissions.
         rating_resp = await self._http.post(
             f"{config.INKBUNNY_API_BASE}/api_userrating.php",

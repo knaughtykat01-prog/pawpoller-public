@@ -245,8 +245,9 @@ class TestRatingConversions:
     def test_ib_rating_adult(self):
         from posting.platforms.inkbunny import _rating_to_tags
         tags = _rating_to_tags("adult")
-        assert tags["rating_tag_4"] == "yes"
-        assert tags["rating_tag_5"] == "yes"
+        assert tags["rating_tag_4"] == "yes"                 # Sexual Themes
+        assert tags["rating_tag_5"] == "no", "tag[5] is Strong Violence: an Adult post isn't violent by default"
+        assert tags["rating_tag_3"] == "no"
 
     def test_ib_rating_general(self):
         from posting.platforms.inkbunny import _rating_to_tags

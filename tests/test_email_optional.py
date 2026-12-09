@@ -230,7 +230,8 @@ def test_console_reset_can_turn_two_step_off(monkeypatch, capsys):
     assert len(asked) == 1 and "Two-step sign-in is on" in asked[0]
     assert not any(s.get(k) for k in ("auth_totp_secret", "auth_totp_enabled", "auth_totp_pending_secret", "auth_totp_backup_codes"))
     assert config.verify_password("a fresh password", s["auth_password_hash"])
-    assert "Two-step sign-in is off" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Two-step sign-in is off" in out and "stays on" not in out          # 4.93.3 release review: not both
 
 
 def test_console_reset_keeps_two_step_unless_asked(monkeypatch, capsys):
@@ -262,6 +263,58 @@ def test_the_yes_no_question_reads_the_windows_console_itself(monkeypatch, capsy
         monkeypatch.setattr(server.sys, "platform", "win32")
         monkeypatch.setattr("builtins.input", lambda *a: pytest.fail("input() on Windows"))
         assert server._ask_yes("? ") is want, keys
+
+
+def test_the_yes_no_question_elsewhere_reads_the_terminal_not_stdin(monkeypatch):
+    """SEC4923 (1): on Linux and in Docker a piped stdin (`yes | ...`) must not answer it. With no terminal it is no."""
+    import builtins
+    import io
+    import server
+    monkeypatch.setattr(server.sys, "platform", "linux")
+    monkeypatch.setattr("builtins.input", lambda *a: pytest.fail("read stdin"))
+    real_open = builtins.open
+    for tty, want in (("y\n", True), ("", False), (OSError("no terminal"), False)):
+        def fake_open(path, *a, _tty=tty, **k):
+            if path != "/dev/tty":
+                return real_open(path, *a, **k)
+            if isinstance(_tty, Exception):
+                raise _tty
+            return io.StringIO(_tty)
+        monkeypatch.setattr(builtins, "open", fake_open)
+        assert server._ask_yes("? ") is want, tty
+
+
+def test_console_reset_keeps_two_step_when_the_app_was_started_meanwhile(monkeypatch, capsys):
+    """SEC4923 (2): the app started while the question waited would write its own settings back."""
+    import server
+    _signed_up()
+    _with_2fa()
+    runs = iter([False, True])                           # closed at the start, open by the answer
+    monkeypatch.setattr(server, "_ask_yes", lambda prompt: True)
+    import getpass
+    answers = iter(["a fresh password", "a fresh password"])
+    monkeypatch.setattr(getpass, "getpass", lambda prompt="": next(answers))
+    monkeypatch.setattr(server, "_app_running", lambda *ports: next(runs))
+    assert server._reset_password() == 0
+    assert config.get_settings().get("auth_totp_enabled")
+    assert "started while this asked" in capsys.readouterr().out
+
+
+def test_console_reset_says_when_turning_two_step_off_fails(monkeypatch, capsys):
+    """SEC4923 (3): a vault error closed the Windows window unread."""
+    import server
+    _signed_up()
+    _with_2fa()
+    monkeypatch.setattr(server, "_ask_yes", lambda prompt: True)
+    real = config.delete_settings_keys
+
+    def busy(keys):                                      # only the 2FA keys: the test's own cleanup deletes others
+        if "auth_totp_secret" in keys:
+            raise OSError("vault busy")
+        return real(keys)
+    monkeypatch.setattr(config, "delete_settings_keys", busy)
+    assert _console_reset(monkeypatch) == 1
+    assert "Could not turn two-step sign-in off: vault busy" in capsys.readouterr().out
 
 
 def test_the_desktop_build_makes_no_console_log_handler_without_a_console():
@@ -367,6 +420,26 @@ def test_the_reset_item_is_only_added_beside_the_installers_own_item(tmp_path):
     exe, menu = _setup_install(tmp_path / "other")
     # PowerShell made nothing: the menu's PawPoller item opens another copy (this one is portable)
     assert main._repair_start_menu(exe, [menu], lambda cmd, env: calls.append(cmd)) is None and len(calls) == 1
+
+
+def test_each_copy_and_menu_is_asked_once(tmp_path):
+    """SEC4924 (2)(3): a menu PowerShell can't write, or an item that opens another copy, started a hidden PowerShell
+    on every launch. With `tried`, each copy and menu is asked once, whatever the answer."""
+    import main
+    calls, tried = [], set()
+    exe, menu = _setup_install(tmp_path)
+
+    def refused(cmd, env):
+        calls.append(cmd)
+        raise PermissionError("access denied")
+
+    with pytest.raises(PermissionError):
+        main._repair_start_menu(exe, [menu], refused, tried)
+    assert main._repair_start_menu(exe, [menu], refused, tried) is None and len(calls) == 1
+    assert tried == {f"{exe}|{menu}"}
+    other = tmp_path / "portable" / "PawPoller.exe"
+    assert main._repair_start_menu(other, [menu], lambda cmd, env: calls.append(cmd), tried) is None
+    assert len(calls) == 2                                        # another copy is its own first try
 
 
 def _shortcut(lnk, target):

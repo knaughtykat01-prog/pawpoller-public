@@ -500,6 +500,8 @@ _PATHS = (
       "start beside it.", backup="derivable"),
     P("data/.show-window", _HOUSE, "Empty, and only there for a moment: a second start asking the running copy to "
       "show its window.", backup="derivable"),
+    P("data/start_menu_tried.txt", _HOUSE, "Which copies of PawPoller already tried to add the Start menu's reset "
+      "item, so each tries once (Windows).", backup="derivable"),
     P("data/last_running.txt", _HOUSE, "The time PawPoller was last running, so the log can say how long it was off.",
       backup="derivable"),
     P("data/.vault_key", _SECRET, "The key that opens the vault, when the system keyring isn't used. "

@@ -315,6 +315,9 @@ MSG_MOVE_LOCKED = ("PawPoller can't open your saved logins yet (your keyring is 
 @move_router.post("/export")
 def export_start(body: dict):
     phrase = _check_phrase(body.get("phrase"))
+    pause = body.get("pause", True)
+    if not isinstance(pause, bool):                      # SEC100 (5): bool("false") would read as on
+        raise HTTPException(400, detail="Send `pause` as true or false.")
     if config._get_settings_state()[1] and config.vault_locked():
         raise HTTPException(409, detail=MSG_MOVE_LOCKED)
     with _EXPORT_LOCK:
@@ -322,7 +325,7 @@ def export_start(body: dict):
             raise HTTPException(409, detail="A moving file is already being made.")
         _EXPORT.clear()
         _EXPORT.update(state="building", done_bytes=0, total_bytes=0)
-    threading.Thread(target=_run_export, args=(phrase, bool(body.get("pause", True))),
+    threading.Thread(target=_run_export, args=(phrase, pause),
                      name="move-export", daemon=True).start()
     return {"state": "building"}
 

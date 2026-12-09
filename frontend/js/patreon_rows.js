@@ -20,7 +20,7 @@ window.PatreonRows = (function () {
     const toUtc = (v) => { const d = Utils.time.toUtc(v); return d ? d.toISOString().replace(/\.\d{3}Z$/, 'Z') : ''; };
 
     /* ctx: { kind: 'art' | 'story' | 'defaults', rating, renders: [{key, label, rating}], files: {pdf, epub},
-     *        storyCover: bool } */
+     *        storyCover: bool, pickNeeded: bool (an imported Patreon post whose audience must be chosen) } */
     function html(saved, ctx) {
         saved = saved || {};
         ctx = ctx || {};
@@ -46,7 +46,10 @@ window.PatreonRows = (function () {
         return `<div class="field pat-rows" data-saved="${esc(JSON.stringify(saved))}" data-mature="${mature ? 1 : 0}">
             <span>Who can see this on Patreon${window.platformByCode && (window.platformByCode('pat') || {}).testing ? ' <span class="card-type-badge" title="Not yet proven on a real post">being tested</span>' : ''}</span>
             <select class="pat-audience" aria-label="Who can see this on Patreon">
-                ${ctx.kind === 'defaults' ? '' : `<option value=""${saved.audience ? '' : ' selected'}>My Patreon default (Accounts)</option>`}
+                ${ctx.kind === 'defaults' ? '' : ctx.pickNeeded
+                    // SEC087 (6): the default leaves this piece's send refused, so it isn't offered; nothing is picked for them
+                    ? `<option value="" disabled${saved.audience ? '' : ' selected'}>Choose who sees it…</option>`
+                    : `<option value=""${saved.audience ? '' : ' selected'}>My Patreon default (Accounts)</option>`}
                 ${mature ? '' : `<option value="public"${saved.audience === 'public' ? ' selected' : ''}>Everyone (public)</option>
                 <option value="patrons"${saved.audience === 'patrons' ? ' selected' : ''}>All paying members</option>`}
                 <option value="tiers"${saved.audience === 'tiers' || (ctx.kind === 'defaults' && !saved.audience) || (mature && saved.audience && saved.audience !== 'tiers') ? ' selected' : ''}>Only these tiers…</option>

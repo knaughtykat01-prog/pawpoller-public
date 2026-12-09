@@ -20,6 +20,7 @@ import secrets
 import stat
 import sys
 import threading
+import time
 
 import datamap as _datamap  # the data classification registry; stdlib-only, imports nothing from the app
 
@@ -369,21 +370,32 @@ def start_keyring_ask() -> None:
         _keyring_thread.start()
 
 
-def _keyring_worker(kr, re_resolve: bool) -> None:
-    global _keyring_state, _keyring_candidate, _keyring_fails, _keyring_retry_at
-    import time as _t
-    e = None
+_SIGNIN_REASK_S = 5     # SEC096 (2): how long a Linux sign-in start waits before asking the keyring once more
+
+
+def _keyring_get(kr, re_resolve: bool):
+    """One ask: (state, the key or None, the exception or None)."""
     try:
         init = getattr(getattr(kr, "core", None), "init_backend", None)
         if re_resolve and init:
             init()                           # a backend that wasn't up at sign-in gets another chance
         got = kr.get_password("PawPoller", "vault_key")
-        state, cand = "answered", (got.encode() if got else None)
+        return "answered", (got.encode() if got else None), None
     except Exception as exc:  # noqa: BLE001
-        e = exc
         no_backend = getattr(getattr(kr, "errors", None), "NoKeyringError", None)
-        state = "no_backend" if (no_backend and isinstance(exc, no_backend)) else "error"
-        cand = None
+        return ("no_backend" if (no_backend and isinstance(exc, no_backend)) else "error"), None, exc
+
+
+def _keyring_worker(kr, re_resolve: bool) -> None:
+    global _keyring_state, _keyring_candidate, _keyring_fails, _keyring_retry_at
+    import time as _t
+    state, cand, e = _keyring_get(kr, re_resolve)
+    if (cand is None and state in ("answered", "no_backend") and sys.platform.startswith("linux")
+            and SIGNIN_ARG in sys.argv[1:] and VAULT_PATH.exists()):
+        # SEC096 (2): "no backend" or "nothing there" is final for the run, and at a sign-in start the Secret
+        # Service may not be up yet. Ask once more before the vault is called unreadable.
+        _t.sleep(_SIGNIN_REASK_S)
+        state, cand, e = _keyring_get(kr, True)
     with _keyring_lock:
         _keyring_state, _keyring_candidate = state, cand
         if state == "error":
@@ -452,11 +464,24 @@ def _set_aside_unreadable_vault() -> None:
     while kept.exists():                  # never replace an earlier set-aside from the same second
         n += 1
         kept = VAULT_PATH.with_name(f"{base}-{n}")
-    os.replace(VAULT_PATH, kept)
+    _replace(VAULT_PATH, kept)
     _secure_file_permissions(kept)       # it may have been restored by hand with loose permissions
     _vault_unreadable = False
     logger.error("The credential vault could not be read, so it was NOT overwritten: kept as %s. "
                  "Stored logins need re-entering, or restore that file with the right vault key.", kept.name)
+
+
+def _replace(src, dst, tries: int = 6, wait: float = 0.1) -> None:
+    """os.replace, tried again for about half a second on a PermissionError (SETREPLACE). On Windows an antivirus
+    scan or the search indexer can hold the file for a moment, and the save answered 500 with the error pop-up."""
+    for i in range(tries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(wait)
 
 
 def _encrypt_vault(creds: dict) -> None:
@@ -481,7 +506,7 @@ def _encrypt_vault(creds: dict) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fp:
             json.dump(vault_data, fp, indent=2)
-        os.replace(tmp, str(VAULT_PATH))
+        _replace(tmp, str(VAULT_PATH))
         _secure_file_permissions(VAULT_PATH)
     except BaseException:
         try:
@@ -819,7 +844,7 @@ def _write_all_locked(current: dict, touched) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(plaintext, f, indent=2)
-        os.replace(tmp_path, SETTINGS_PATH)
+        _replace(tmp_path, SETTINGS_PATH)
         _secure_file_permissions(SETTINGS_PATH)
     except BaseException:
         try:
@@ -1538,7 +1563,7 @@ def migrate_to_local_vault() -> int:
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as fp:
                     json.dump(settings, fp, indent=2)
-                os.replace(tmp, str(SETTINGS_PATH))
+                _replace(tmp, str(SETTINGS_PATH))
                 _secure_file_permissions(SETTINGS_PATH)
             except BaseException:
                 try:
@@ -1558,7 +1583,7 @@ def migrate_to_local_vault() -> int:
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fp:
                 json.dump(settings, fp, indent=2)
-            os.replace(tmp, str(SETTINGS_PATH))
+            _replace(tmp, str(SETTINGS_PATH))
             _secure_file_permissions(SETTINGS_PATH)
         except BaseException:
             try:
@@ -1595,7 +1620,7 @@ def migrate_to_cloud() -> int:
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fp:
                 json.dump(settings, fp, indent=2)
-            os.replace(tmp, str(SETTINGS_PATH))
+            _replace(tmp, str(SETTINGS_PATH))
             _secure_file_permissions(SETTINGS_PATH)
         except BaseException:
             try:
@@ -1669,7 +1694,7 @@ def merge_synced_settings(incoming: dict, client_timestamp: float | None = None)
 
 
 # ── App metadata ──
-APP_VERSION = "4.93.2"
+APP_VERSION = "4.93.3"
 # Shown after the version wherever people read it ("4.76.0 Beta"): screens, installer, release title,
 # site, Discord. Never part of APP_VERSION: the updater compares plain numbers, and GitHub's
 # releases/latest skips anything marked pre-release. "" at 5.0, the launch (release conventions, 4.76.0).
@@ -2365,7 +2390,7 @@ def _write_entry(value: str) -> None:
                "X-GNOME-Autostart-enabled=true\n")
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(content, encoding="utf-8")
-    os.replace(tmp, path)
+    _replace(tmp, path)
 
 
 def _delete_approved_flag() -> None:

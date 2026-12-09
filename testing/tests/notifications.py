@@ -95,19 +95,8 @@ async def t_digest_data_fetch(ctx: TestContext) -> None:
         )
     from database.db import get_connection
 
-    # The platforms the digest iterates over and their (snap_table, sub_table).
-    platforms = {
-        "inkbunny": ("daily_snapshots", "submissions"),
-        "furaffinity": ("fa_daily_snapshots", "fa_submissions"),
-        "weasyl": ("ws_daily_snapshots", "ws_submissions"),
-        "sofurry": ("sf_daily_snapshots", "sf_submissions"),
-        "squidgeworld": ("sqw_daily_snapshots", "sqw_works"),
-        "ao3": ("ao3_daily_snapshots", "ao3_works"),
-        "deviantart": ("da_daily_snapshots", "da_deviations"),
-        "wattpad": ("wp_daily_snapshots", "wp_stories"),
-        "itaku": ("ik_daily_snapshots", "ik_content"),
-        "bluesky": ("bsky_daily_snapshots", "bsky_posts"),
-    }
+    # DIAGSTALE (1): the tables the real digest walks. A hard-coded list from v2.23.0 named tables renamed since.
+    platforms = dict(tg.PLATFORM_TABLES)
     conn = get_connection()
     try:
         ok: list[str] = []
@@ -181,7 +170,9 @@ async def t_classify_error(ctx: TestContext) -> None:
     except ImportError as e:
         raise ctx.skip(f"polling.telegram not importable: {e}")
     cases = [
-        ("Cloudflare challenge encountered",          "Cloudflare"),
+        # DIAGSTALE (2): real texts. No client raised "Cloudflare challenge encountered".
+        ("FurAffinity's Cloudflare bot check is turning PawPoller away. Your login is fine", "Cloudflare"),
+        ("Shields are up! (AO3)",                     "Cloudflare"),
         ("429 Too Many Requests",                     "rate"),
         ("ReadTimeout while contacting platform",     "Timed out"),
         ("ConnectError: connection refused",          "Connection"),

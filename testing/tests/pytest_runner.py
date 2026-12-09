@@ -6,9 +6,12 @@ detail fields. (The individual per-test child results are surfaced
 to the UI via the parsed report in `ctx.detail("tests", [...])` —
 the frontend renders them as collapsible children under this row.)
 
-This is heavier than the live diagnostics — full run ~10-30s — so
-it's its own category and the suite runner can skip it via
+This is heavier than the live diagnostics, so it's its own category and the suite runner can skip it via
 `skip_categories=['Pytest Suite']` when desired.
+
+DIAGSTALE (3): the whole suite is ~14,000 tests and close to an hour, so it timed out on every seat. It runs a
+fixed smoke set of core files (about 25 s on one process): sign-in, the posting queue, backups, settings saves and
+the announcements check. The whole suite runs in CI for every release.
 """
 
 from __future__ import annotations
@@ -33,6 +36,10 @@ _LINE_RE = re.compile(
 )
 
 
+SMOKE = ("test_auth_hardening.py", "test_posting_db.py", "test_backup.py", "test_settings_replace_retry.py",
+         "test_announce.py")
+
+
 _STATUS_MAP = {
     "PASSED": "passed",
     "FAILED": "failed",
@@ -45,12 +52,12 @@ _STATUS_MAP = {
 
 @register_test(
     test_id="pytest.suite.run",
-    name="Run the pytest suite",
+    name="Run the pytest smoke set",
     category="Pytest Suite",
     description=(
-        "Spawn `python -m pytest tests/ -v --tb=short -p no:cacheprovider` "
-        "as a subprocess and parse the output. Individual test results "
-        "are surfaced under `tests` in the details panel."
+        "Spawn `python -m pytest` over a fixed smoke set of core test files (sign-in, the posting queue, "
+        "backups, settings saves, announcements) and parse the output. The whole suite is too long for "
+        "Diagnostics and runs in CI. Individual test results are surfaced under `tests` in the details panel."
     ),
     timeout_seconds=300.0,
 )
@@ -59,12 +66,15 @@ async def t_pytest(ctx: TestContext) -> None:
     pytest_dir = repo_root / "tests"
     if not pytest_dir.is_dir():
         raise ctx.skip(f"no tests/ directory at {pytest_dir}")
+    files = [str(pytest_dir / f) for f in SMOKE if (pytest_dir / f).is_file()]
+    if not files:
+        raise ctx.skip("none of the smoke-set test files is in this copy")
 
     cmd = [
         sys.executable,
         "-m",
         "pytest",
-        str(pytest_dir),
+        *files,
         "-v",
         "--tb=short",
         "-p",

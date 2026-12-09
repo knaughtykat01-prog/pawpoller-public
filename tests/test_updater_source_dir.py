@@ -25,7 +25,7 @@ def test_update_bat_waits_for_exit_relaunches_and_spares_user_data():
     and (c) relaunch + self-delete."""
     bat = _build_update_bat("C:\\src", "C:\\app", EXE)
     assert _UPDATE_EXIT_GRACE_SECONDS >= 3, "grace must outlast the app's ~1.5s self-exit"
-    assert f"timeout /t {_UPDATE_EXIT_GRACE_SECONDS}" in bat
+    assert f'"%SystemRoot%\\System32\\timeout.exe" /t {_UPDATE_EXIT_GRACE_SECONDS} /nobreak' in bat   # UPDTIMEOUTPATH
     # UPDMIRSCOPE: only PawPoller's own _internal is mirrored; the rest is copied, never purged, data/logs untouched
     assert 'robocopy "C:\\src\\_internal" "C:\\app\\_internal" /MIR ' in bat
     assert 'robocopy "C:\\src" "C:\\app" /E /XD _internal data logs ' in bat
@@ -52,9 +52,23 @@ def test_an_update_keeps_a_setup_copys_uninstaller(tmp_path):
 
 
 def _run_robocopy(src, app):
-    for line in _build_update_bat(str(src), str(app), EXE).splitlines():
-        if line.startswith("robocopy"):
-            assert subprocess.run(line, shell=True, capture_output=True, timeout=60).returncode < 8   # <8 = ok
+    """The script's robocopy lines, run as a .bat (cmd reads `%%` there, not on a command line)."""
+    bat = src.parent / "copy_only.bat"
+    lines = [ln for ln in _build_update_bat(str(src), str(app), EXE).splitlines() if ln.startswith("robocopy")]
+    bat.write_text("@echo off\r\n" + "\r\n".join(f"{ln}\r\nif errorlevel 8 exit /b 8" for ln in lines) + "\r\n",
+                   encoding="utf-8")
+    assert subprocess.run(["cmd", "/c", str(bat)], capture_output=True, timeout=60).returncode < 8   # <8 = ok
+
+
+@pytest.mark.skipif(sys.platform != "win32" or not shutil.which("robocopy"), reason="robocopy is Windows-only")
+def test_an_update_into_a_folder_with_a_percent_in_its_name(tmp_path):
+    """SEC096 (3): cmd expands `%OS%` even inside quotes, so an undoubled path copied into the wrong folder."""
+    src, app = tmp_path / "new", tmp_path / "art %OS% 100%"
+    for d, body in ((src, b"new build"), (app, b"old")):
+        (d / "_internal").mkdir(parents=True)
+        (d / EXE).write_bytes(body)
+    _run_robocopy(src, app)
+    assert (app / EXE).read_bytes() == b"new build"
 
 
 @pytest.mark.skipif(sys.platform != "win32" or not shutil.which("robocopy"), reason="robocopy is Windows-only")

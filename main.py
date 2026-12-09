@@ -528,7 +528,7 @@ def _open_reset_console(kernel32=None, frozen_windows=None) -> bool:
 RESET_SHORTCUT = "Reset PawPoller password.lnk"   # installer/PawPoller.iss [Icons] makes the same one
 
 
-def _repair_start_menu(exe, start_menus, run=None):
+def _repair_start_menu(exe, start_menus, run=None, tried=None):
     """Put back the Start menu's "Reset PawPoller password" on a Setup install that lacks it (4.92.4, RESETSHORTCUT).
 
     Updates inside the app replace the program files and never re-run the installer, so a copy installed
@@ -537,7 +537,9 @@ def _repair_start_menu(exe, start_menus, run=None):
     its target), so a portable copy or someone who removed every item is left alone. Not keyed on Inno's
     unins000.exe: until 4.92.5 every update deleted it (UPDUNINS), so the copies this is for had none.
     The paths reach PowerShell as environment variables, never as command text.
-    shortcut: makes it again if the person deletes just that one; add a one-time flag if anyone minds.
+    `tried` (SEC4924 (2)(3)): a set of "copy|menu" already asked once. A menu PowerShell can't write (an all-users
+    install's), or a PawPoller item that opens another copy, is asked once, not on every launch. It also means an
+    item the person deletes is not made again.
     Returns the shortcut made, or None.
     """
     from pathlib import Path
@@ -547,6 +549,10 @@ def _repair_start_menu(exe, start_menus, run=None):
         main_lnk, lnk = folder / "PawPoller.lnk", folder / RESET_SHORTCUT
         if not main_lnk.exists() or lnk.exists():
             continue
+        if tried is not None:
+            if f"{exe}|{folder}" in tried:
+                continue
+            tried.add(f"{exe}|{folder}")
         import os
         if run is None:
             import subprocess
@@ -570,14 +576,28 @@ def _repair_start_menu(exe, start_menus, run=None):
 
 def _repair_start_menu_quietly() -> None:
     import os
+    path = os.path.join(config.DATA_DIR, "start_menu_tried.txt")
+    try:
+        with open(path, encoding="utf-8") as f:
+            tried = set(f.read().splitlines())
+    except OSError:
+        tried = set()
+    before = set(tried)
     try:
         made = _repair_start_menu(sys.executable, [os.path.join(os.environ.get(v, ""), "Microsoft", "Windows",
                                                                 "Start Menu", "Programs")
-                                                   for v in ("APPDATA", "PROGRAMDATA") if os.environ.get(v)])
+                                                   for v in ("APPDATA", "PROGRAMDATA") if os.environ.get(v)],
+                                  tried=tried)
         if made:
             logger.info("Start menu: added the Reset PawPoller password item")
     except Exception as e:
         logger.warning("Start menu: couldn't add the Reset PawPoller password item: %s", e)
+    if tried != before:
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(sorted(tried)) + "\n")
+        except OSError as e:
+            logger.warning("Start menu: couldn't note the try: %s", e)
 
 
 def _wait_for_enter() -> None:

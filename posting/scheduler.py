@@ -439,6 +439,9 @@ async def _process_queue_item_core(item: dict) -> None:
             # the manager won't retry these, so this row mustn't either ("already uploaded": another try is another copy)
             elif manager.is_permanent_error(error) or "already uploaded" in (error or "").lower():
                 new_status = "failed"
+                if "already uploaded" not in (error or "").lower():
+                    # SEC4932: failed at once, and a short outage can read like one of these. Say how to send it again.
+                    error = f"{error} (not tried again by itself: fix this, then post it again)"
             else:
                 new_status = "pending" if item["attempts"] < item["max_attempts"] else "failed"
 

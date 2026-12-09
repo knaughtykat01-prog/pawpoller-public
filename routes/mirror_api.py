@@ -497,8 +497,12 @@ async def _run_pull(server_url: str, api_key: str, *, dry_run: bool,
                     if not check["ok"]:
                         summary["database"] = {"error": f"integrity check failed: {check['integrity']}"}
                     else:
+                        from posting.scheduler import detect_runtime_mode
+                        # SEC100 (2): a desktop takes the server's database, not its sends. (A server seeded from
+                        # a desktop takes over the desktop's waiting sends, as before.)
+                        held = core.hold_pulled_sends(db_path) if detect_runtime_mode() != "server" else 0
                         summary["database"] = {
-                            "staged": True, "bytes": len(r.content),
+                            "staged": True, "bytes": len(r.content), "sends_left_to_server": held,
                             "tables": check["tables"], "accounts": check["accounts"],
                             "note": "Applied on next PawPoller restart; "
                                     "the current database is preserved as a .bak file.",

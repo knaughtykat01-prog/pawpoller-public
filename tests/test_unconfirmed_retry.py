@@ -55,6 +55,8 @@ def test_an_error_no_retry_can_fix_is_not_put_back(monkeypatch, error):
     row = _run(monkeypatch, {"platform": "ib", "success": False, "retry_queued": False, "error": error})
     assert row["status"] == "failed"
     assert row["attempts"] == 1
+    # SEC4932: a short outage can read like one of these, so the reason says it waits to be posted again
+    assert ("post it again" in row["last_error"]) == ("already uploaded" not in error)
 
 
 def test_plain_failure_still_retries_inline(monkeypatch):

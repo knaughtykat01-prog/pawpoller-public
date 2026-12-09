@@ -927,24 +927,14 @@ window.Accounts = {
                 </td>
             </tr>`).join('');
 
+        // POSTDEFAULTS: Posting defaults first, where it is found (it sat last, below every account row).
         document.getElementById('persona-detail').innerHTML = `
             <p style="margin:.2rem 0 .8rem;"><a href="#/accounts">← Accounts</a></p>
             <div class="card" style="margin-bottom:1rem;">
                 <h2 style="margin:.2rem 0;">${swatch}${this.esc(p.name)}</h2>
                 <p class="muted">${accts.length} account(s) across ${Object.keys(byPlat).length} platform(s) with data</p>
             </div>
-            <div class="stats-grid" style="margin-bottom:1rem;">${cards}</div>
-            <div class="card" style="margin-bottom:1rem;">
-                <h3>Per-platform breakdown</h3>
-                ${platRows ? `<table class="data-table"><tbody>${platRows}</tbody></table>`
-                           : '<p class="muted">No platform data polled yet.</p>'}
-            </div>
-            <div class="card">
-                <h3>Accounts in this persona</h3>
-                ${acctRows ? `<table class="data-table"><tbody>${acctRows}</tbody></table>`
-                           : '<p class="muted">No accounts assigned. Assign some on the <a href="#/accounts">Accounts</a> page.</p>'}
-            </div>
-            <div class="card" style="margin-top:1rem;">
+            <div class="card" id="persona-defaults" style="margin-bottom:1rem;">
                 <h3>Posting defaults <span class="muted" style="font-weight:400;font-size:.8rem">— synced, used by ⚡ Quick Publish</span></h3>
                 <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:.5rem 0;" id="pdef-plats">
                     ${(window.PLATFORMS || []).map(pl => `
@@ -970,6 +960,17 @@ window.Accounts = {
                     <button class="btn btn-sm btn-primary" id="pdef-save">Save defaults</button>
                     <span id="pdef-msg" class="muted" style="font-size:12px"></span>
                 </div>
+            </div>
+            <div class="stats-grid" style="margin-bottom:1rem;">${cards}</div>
+            <div class="card" style="margin-bottom:1rem;">
+                <h3>Per-platform breakdown</h3>
+                ${platRows ? `<table class="data-table"><tbody>${platRows}</tbody></table>`
+                           : '<p class="muted">No platform data polled yet.</p>'}
+            </div>
+            <div class="card">
+                <h3>Accounts in this persona</h3>
+                ${acctRows ? `<table class="data-table"><tbody>${acctRows}</tbody></table>`
+                           : '<p class="muted">No accounts assigned. Assign some on the <a href="#/accounts">Accounts</a> page.</p>'}
             </div>`;
 
         // Posting defaults save (gap-wave-3 §1).

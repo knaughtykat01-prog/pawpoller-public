@@ -205,6 +205,7 @@ def test_export_runs_in_the_background_and_can_be_downloaded_again(two, tmp_path
     old, _new, use, c = two
     use(old)
     assert c.post("/api/move/export", json={"phrase": "short", "pause": False}).status_code == 400
+    assert c.post("/api/move/export", json={"phrase": PHRASE, "pause": "false"}).status_code == 400   # SEC100 (5)
     assert c.post("/api/move/export", json={"phrase": PHRASE, "pause": False}).json()["state"] == "building"
     for _ in range(100):
         st = c.get("/api/move/export").json()

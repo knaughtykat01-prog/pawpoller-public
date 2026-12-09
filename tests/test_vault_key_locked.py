@@ -156,6 +156,34 @@ def test_no_keyring_backend_is_unreadable_not_locked(folder, monkeypatch, how):
     assert [n for n in _files(folder) if ".unreadable-" in n]
 
 
+def test_a_linux_signin_start_asks_a_missing_keyring_once_more(folder, monkeypatch):
+    """SEC096 (2): at a sign-in start the Secret Service may not be up yet, and "no backend" was final for the run."""
+    key = Fernet.generate_key()
+    _vault(folder, key, {CRED: "x"})
+    answers = iter(["none", key.decode()])
+
+    def get(service, name):
+        a = next(answers)
+        if a == "none":
+            raise kr.errors.NoKeyringError("not up yet")
+        return a
+    kr = _keyring(monkeypatch, get=get)
+    monkeypatch.setattr(config.sys, "platform", "linux")
+    monkeypatch.setattr(config.sys, "argv", ["pawpoller", config.SIGNIN_ARG])
+    monkeypatch.setattr(config, "_SIGNIN_REASK_S", 0)
+    config.start_keyring_ask()
+    assert config.wait_for_vault(15) is True and config.get_settings()[CRED] == "x"
+    assert len([c for c in kr.calls if c[0] == "get"]) == 2
+
+
+def test_an_ordinary_start_does_not_ask_twice(folder, monkeypatch):
+    kr = _keyring(monkeypatch, no_backend=True)
+    monkeypatch.setattr(config.sys, "argv", ["pawpoller"])
+    config.start_keyring_ask()
+    config.wait_for_vault(15)
+    assert len([c for c in kr.calls if c[0] == "get"]) == 1
+
+
 def test_unreadable_vault_is_set_aside_before_a_key_is_chosen(folder, monkeypatch):
     store = {}
     kr = _keyring(monkeypatch, store=store)                         # answers: nothing there
@@ -443,6 +471,17 @@ def test_a_locked_vault_never_opens_the_dashboard(folder, monkeypatch):
     assert c.get("/api/settings/preferences").status_code == 401
     r = c.post("/api/auth/dashboard-login", json={"username": "owner", "password": "a-long-password"})
     assert r.status_code == 409 and "pp_session" not in r.cookies
+
+
+def test_an_api_key_while_locked_waits_and_is_not_a_failed_sign_in(folder, monkeypatch):
+    """SEC096 (4): a paired client's key can't be checked while the vault is locked. Counting it as a failed sign-in
+    left that client rate-limited after the vault opened."""
+    import dashboard
+    _locked_vault(folder, monkeypatch)
+    hits = []
+    monkeypatch.setattr(dashboard, "_record_auth_failure", lambda ip: hits.append(ip))
+    r = _client().get("/api/settings/preferences", headers={"Authorization": "Bearer pp_" + "a" * 48})
+    assert r.status_code == 503 and hits == []
 
 
 def test_unlock_after_a_locked_start_still_needs_sign_in(folder, monkeypatch):

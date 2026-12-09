@@ -1,4 +1,4 @@
-fastapi>=0.109.0
+fastapi>=0.132.0  # SEC096 (1): 0.132.0 refuses a JSON body sent without a JSON Content-Type (another site's form post)
 starlette>=1.5
 python-multipart>=0.0.6
 uvicorn[standard]>=0.30.2   # CIDR in forwarded_allow_ips (PAWPOLLER_FORWARDED_IPS) needs _TrustedHosts

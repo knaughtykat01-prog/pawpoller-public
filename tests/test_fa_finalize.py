@@ -94,6 +94,7 @@ def test_a_post_that_lands_on_its_page_still_succeeds(tmp_path):
 def test_the_notice_reader_takes_plain_words_only():
     assert _fa_notice(REFUSED) == "You must select a category & theme for your submission."
     assert _fa_notice('<section class="notice-message"><h2>System Message</h2> Error posting. Too soon.</section>')         == "Error posting. Too soon."
-    assert _fa_notice('<div class="redirect-message">A <b>bold</b>\n  reason &lt;here&gt;</div>') == "A bold reason <here>"
+    assert _fa_notice('<div class="redirect-message">A <b>bold</b>\n  reason &lt;here&gt;</div>') == "A bold reason here"
+    assert "<" not in _fa_notice('<div class="redirect-message">&lt;img src=x onerror=alert(1)&gt;</div>')
     assert len(_fa_notice('<div class="redirect-message">' + "x" * 500 + "</div>")) == 200
     assert _fa_notice("<html>nothing here</html>") == "" and _fa_notice(None) == ""

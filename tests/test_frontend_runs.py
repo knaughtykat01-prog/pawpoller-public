@@ -348,6 +348,29 @@ def test_leaving_a_page_before_it_answers_throws_nothing(browser, app_url):
         tab.close()
 
 
+def test_posting_defaults_is_found_and_quick_publish_links_to_it(browser, app_url):
+    """POSTDEFAULTS: the card sat last on a persona's page, below every account row, and Quick publish had no way
+    there. It now comes first, and Quick publish's persona chip links to it."""
+    tab = _Watched(browser, app_url, {"width": 1400, "height": 900})
+    try:
+        tab.open("#/persona/1")
+        tab.page.wait_for_selector("#persona-defaults", timeout=5000)
+        assert tab.page.evaluate("() => { const d = document.getElementById('persona-defaults'), "
+                                 "s = document.querySelector('#persona-detail .stats-grid'); "
+                                 "return !!(d.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING); }")
+        tab.open("#/artwork/quick")
+        tab.page.wait_for_selector("#qp-personas .qp-persona-chip", timeout=5000)
+        chips = tab.page.eval_on_selector_all("#qp-personas .qp-persona-chip", "cs => cs.map(c => c.dataset.preset)")
+        persona = next((c for c in chips if c.startswith("p")), None)
+        assert persona, chips
+        tab.page.click(f"[data-preset='{persona}']")
+        link = tab.page.locator("#qp-usual a")
+        assert link.get_attribute("href") == f"#/persona/{persona[1:]}" and link.is_visible()
+        assert not tab.errors, tab.errors
+    finally:
+        tab.close()
+
+
 def test_the_seeded_data_reaches_the_screen(browser, app_url):
     """Guards the guard: if the seed stopped landing, every page would be 'clean' and prove nothing."""
     tab = _Watched(browser, app_url, {"width": 1400, "height": 900})

@@ -686,7 +686,8 @@ _PUBLISH_WHEN_OPEN = re.compile(
     # default template rides every later publish that doesn't say otherwise, as a live reply.
     # Spec 087: importing makes a site's sign-in fetch files into the Library (for Patreon, members-only ones).
     # Only the requests that change something, so the import count stays readable.
-    r"|masterpieces/.+/sync|podcasts|activity/[^/]+/retry|comments/[^/]+/retry|comments/templates"
+    # SEC084 (2): an Inbox reply goes live on the site.
+    r"|masterpieces/.+/sync|podcasts|activity/[^/]+/retry|comments/[^/]+/retry|comments/templates|inbox/reply"
     r"|artwork/import|posts/import)(/|$)")
 
 
@@ -701,6 +702,10 @@ def _sensitive_when_open(request: Request) -> bool:
 def _client_is_loopback(request: Request) -> bool:
     host = request.client.host if request.client else ""
     if host not in ("127.0.0.1", "::1", "localhost"):
+        return False
+    # SEC4891 (1): another web site open in the browser can post to 127.0.0.1 too (before an account exists, a backup
+    # to /api/backup/import). The browser says where a request came from; PawPoller's own page is same-origin.
+    if request.headers.get("sec-fetch-site", "").lower() in ("cross-site", "same-site"):
         return False
     # DNS rebinding: a website pointing its own name at 127.0.0.1 connects from here, but keeps its own Host.
     name = (request.headers.get("host") or "").lower()
@@ -756,6 +761,10 @@ async def session_auth_middleware(request: Request, call_next):
         token = auth_header[7:]
         if config.validate_api_key(token):
             return await call_next(request)
+        if config.vault_locked():
+            # SEC096 (4): the keys can't be read yet (the keyring hasn't answered). Not a failed sign-in, or a
+            # paired client stays rate-limited after the vault opens.
+            return JSONResponse(status_code=503, content={"error": "PawPoller is starting. Try again shortly."})
         # A malformed/expired/forged API key is a failed auth attempt —
         # count it toward the rate limiter and log it (ASVS V16.3.1).
         _record_auth_failure(client_ip)

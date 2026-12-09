@@ -752,7 +752,7 @@ def totp_setup():
 
 
 @dashboard_auth_router.post("/totp-enable")
-def totp_enable(body: dict):
+def totp_enable(request: Request, body: dict):
     """Verify a TOTP code and activate 2FA.
 
     The user must provide a valid code generated from the pending secret AND
@@ -768,6 +768,7 @@ def totp_enable(body: dict):
     settings = config.get_settings()
     stored_hash = settings.get("auth_password_hash", "")
     if not stored_hash or not config.verify_password(password, stored_hash):
+        _wrong_password(request)                        # SEC4924 (1): counts toward the lockout, as change-password does
         raise HTTPException(401, "Your account password is required to enable 2FA.")
 
     pending = settings.get("auth_totp_pending_secret")
@@ -795,13 +796,14 @@ def totp_enable(body: dict):
 
 
 @dashboard_auth_router.post("/totp-backup-codes/regenerate")
-def totp_regenerate_backup_codes(body: dict):
+def totp_regenerate_backup_codes(request: Request, body: dict):
     """Replace the backup codes with a fresh set (invalidating the old ones).
     Requires the account password. Returns the new codes ONCE (gap-wave-4)."""
     password = body.get("password", "")
     settings = config.get_settings()
     stored_hash = settings.get("auth_password_hash", "")
     if not stored_hash or not config.verify_password(password, stored_hash):
+        _wrong_password(request)
         raise HTTPException(401, "Your account password is required.")
     if not settings.get("auth_totp_enabled"):
         raise HTTPException(400, "2FA is not enabled.")
@@ -812,7 +814,7 @@ def totp_regenerate_backup_codes(body: dict):
 
 
 @dashboard_auth_router.post("/totp-disable")
-def totp_disable(body: dict):
+def totp_disable(request: Request, body: dict):
     """Disable 2FA.  Requires password and a valid TOTP code for safety."""
     password = body.get("password", "")
     code = body.get("code", "").strip()
@@ -820,6 +822,7 @@ def totp_disable(body: dict):
     settings = config.get_settings()
     stored_hash = settings.get("auth_password_hash", "")
     if not stored_hash or not config.verify_password(password, stored_hash):
+        _wrong_password(request)
         raise HTTPException(401, "Password is incorrect.")
 
     totp_secret = settings.get("auth_totp_secret")
@@ -829,6 +832,7 @@ def totp_disable(body: dict):
     # Accept a live TOTP code OR an unused backup code (gap-wave-4) so a lost
     # authenticator can still be turned off from the UI (with the password).
     if not (_totp_ok(totp_secret, code) or _consume_backup_code(code, settings)):
+        _wrong_password(request)        # TOTPOFFHINT: a wrong code counts too, so the clock hint can't be guessed against
         off = _clock_offset(totp_secret, code)
         raise HTTPException(400, _clock_words(off) if off is not None else "Invalid 2FA code (use an authenticator code or a backup code).")
 

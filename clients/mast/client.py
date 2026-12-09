@@ -126,6 +126,12 @@ def _error_text(resp) -> str:
     return (resp.text or "").strip()[:200] or "no reason given"
 
 
+def _is_public(host: str) -> bool:
+    """True when the instance name resolves only to public addresses (the rule mast_api applies on save)."""
+    from routes.posts_api import _public_host
+    return bool(_public_host(host))
+
+
 class MastClient:
     """Async HTTP client for a Mastodon instance's REST API."""
 
@@ -140,6 +146,7 @@ class MastClient:
         # What Mastodon said about the last failed post, for the person to read
         # (mirrors the X client). Empty when the last call succeeded.
         self.last_error: str = ""
+        self._public_ok: str = ""       # the instance host last found public (SEC4811 (3))
 
         # Optional CF Worker proxy — opt-in backup, not required from any IP
         # today. Mirrors the bsky client; enabled via mast_use_cf_proxy.
@@ -154,7 +161,24 @@ class MastClient:
             follow_redirects=True,
             headers=_HEADERS,
             transport=transport,
+            event_hooks={"request": [self._same_server]},
         )
+
+    async def _same_server(self, request: httpx.Request) -> None:
+        """SEC4811 (1): every call goes to the instance, so a redirect may only stay on it. A public server could
+        otherwise send verify_credentials on to an address inside the owner's network (httpx drops the token
+        across hosts, but the GET still goes)."""
+        host = httpx.URL(self.instance_url).host if self.instance_url else ""
+        if host and request.url.host != host:
+            raise httpx.RequestError(f"{host} redirected to another server ({request.url.host}); not followed",
+                                     request=request)
+        # SEC4811 (3): an address saved before 4.88.11 was never checked. The token goes only to a public server.
+        # Only a pass is remembered, so a failed lookup (offline) is asked again next time.
+        if host and self._public_ok != host:
+            if not await asyncio.to_thread(_is_public, host):
+                raise httpx.RequestError(f"{host} isn't a public server address, or it couldn't be looked up; "
+                                         "PawPoller didn't contact it", request=request)
+            self._public_ok = host
 
     async def __aenter__(self):
         return self

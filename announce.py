@@ -27,6 +27,8 @@ import logging
 import os
 import re
 import tempfile
+import threading
+import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -51,6 +53,7 @@ MAX_ITEMS = 10
 MAX_DAYS = 30
 LEVELS = ("urgent", "heads-up", "info")    # most serious first
 FETCH_EVERY_S = 3600      # hourly (operator, 17 Nov): six hours was too slow for "reach everyone fast"
+FETCH_DEADLINE_S = 60     # SEC089 (10): the whole answer, not each read: a host that drips bytes can't hold a thread
 
 _ID = re.compile(r"[a-z0-9-]{1,40}\Z")
 _TIME = "%Y-%m-%dT%H:%M:%SZ"
@@ -214,7 +217,7 @@ def load() -> list[dict]:
         return []
     try:
         return verify(stored.encode("utf-8"))[0]
-    except Refused:
+    except (Refused, UnicodeError):     # a hand-edited state file with a lone surrogate: none, not a 500
         if not _warned:
             _warned = True
             logger.info("announcements: stored set failed its check")
@@ -264,6 +267,7 @@ def _http_get(transport=None) -> bytes:
     import httpx
     with httpx.Client(timeout=10.0, follow_redirects=False, transport=transport,
                       headers={"User-Agent": "PawPoller"}) as client:
+        deadline = time.monotonic() + FETCH_DEADLINE_S
         with client.stream("GET", FEED_URL) as resp:
             if resp.status_code != 200:     # a redirect, "too many requests", anything else: a plain failure
                 raise Refused("status")
@@ -272,14 +276,16 @@ def _http_get(transport=None) -> bytes:
                 got += chunk
                 if len(got) > MAX_BYTES:    # stop reading; never hold a huge answer
                     raise Refused("too_big")
+                if time.monotonic() > deadline:
+                    raise Refused("too_slow")
             return got
 
 
 def fetch_once(get=None) -> str:
     """Ask for the set once. Returns "ok", "off", or the fixed word for why it failed."""
-    if not PUBLIC_KEYS or not enabled():
-        return "off"
     try:
+        if not PUBLIC_KEYS or not enabled():    # inside the try (SEC089 (11)): a failed settings read is a failure
+            return "off"
         raw = (get or _http_get)()
         _, issued = verify(raw, str(_read_state().get("issued_at") or ""))
         _save(raw, issued)
@@ -297,8 +303,18 @@ def fetch_soon() -> None:
     (the same switch that keeps the loop off there)."""
     if os.environ.get("PAWPOLLER_ANNOUNCE_LOOP") == "0" or not PUBLIC_KEYS:
         return
-    import threading
-    threading.Thread(target=fetch_once, name="announce-fetch", daemon=True).start()
+    if not _soon.acquire(blocking=False):      # SEC089 (12): one at a time, however often the switch is flicked
+        return
+
+    def once():
+        try:
+            fetch_once()
+        finally:
+            _soon.release()
+    threading.Thread(target=once, name="announce-fetch", daemon=True).start()
+
+
+_soon = threading.Lock()
 
 
 async def loop() -> None:
@@ -307,5 +323,8 @@ async def loop() -> None:
         return
     await asyncio.sleep(20)
     while True:
-        await asyncio.to_thread(fetch_once)
+        try:
+            await asyncio.to_thread(fetch_once)
+        except Exception as e:      # noqa: BLE001  SEC089 (11): one bad check must not end the hourly loop
+            logger.warning("announcements: check raised %s", type(e).__name__)
         await asyncio.sleep(FETCH_EVERY_S)

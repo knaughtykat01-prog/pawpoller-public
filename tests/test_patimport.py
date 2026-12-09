@@ -458,6 +458,17 @@ def test_too_large_stopped_and_non_picture_refused(page, monkeypatch):
         pictures.fetch(url)
 
 
+def test_a_picture_is_asked_for_uncompressed_and_within_a_deadline(page, monkeypatch):
+    """SEC087 (12): a compressed reply could expand past the cap in one chunk, and the time limit was per read."""
+    fake, _ = page
+    url = fake.picture_url("8012")
+    pictures.fetch(url)
+    assert fake.requests[-1]["headers"].get("accept-encoding") == "identity"
+    monkeypatch.setattr(pictures, "DEADLINE_S", -1.0)
+    with pytest.raises(pictures.PictureError, match="couldn't be downloaded"):
+        pictures.fetch(url)
+
+
 def test_marked_address_appears_nowhere(page, caplog):
     """A failing download: the signed address is in no reply, log line (httpx's own included), file or table."""
     fake, _ = page

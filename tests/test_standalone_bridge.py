@@ -1302,6 +1302,22 @@ def test_site_page_alert_dropped(monkeypatch):
     assert ec.log[-1] == ("notify", odd)
 
 
+def test_qt_site_page_alert_dropped(monkeypatch):
+    """SEC4811 (2): on Linux (Qt) the bridge opens alert() with QMessageBox.information before any guard runs."""
+    qt = _fake_qt_module(monkeypatch)
+    shown = []
+    qt.QMessageBox = types.SimpleNamespace(information=lambda parent, *a: shown.append(a), Ok="OK")
+    desktop_gate._patch_qt(qt)
+    desktop_gate._patch_qt(qt)                          # patched once: not wrapped twice
+    assert not isinstance(qt.QMessageBox._box, desktop_gate._SiteAlertBox)
+    site, dash = types.SimpleNamespace(pywebview_window=types.SimpleNamespace()), types.SimpleNamespace(
+        pywebview_window=types.SimpleNamespace())
+    desktop_gate.mark_site_page(site.pywebview_window)
+    qt.QMessageBox.information(site, "Message", "hi")
+    qt.QMessageBox.information(dash, "Message", "from the dashboard")
+    assert shown == [("Message", "from the dashboard")] and qt.QMessageBox.Ok == "OK"
+
+
 def test_dashboard_alerts_still_shown(monkeypatch):
     """Connected mode's window shows a server's dashboard, which uses alert(): not a site page, so it passes."""
     ec, edge = _edge_window(monkeypatch, marked=False)

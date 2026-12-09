@@ -17,7 +17,8 @@ os.environ["PAWPOLLER_TEST_MODE"] = "1"
 # kept from the shell: a shell holding a real key or key file must not leak into the suite. Tests that exercise key
 # resolution monkeypatch these themselves.
 os.environ["PAWPOLLER_APPDATA_DIR"] = str(Path(_tmpdir) / "appdata")
-os.environ["PAWPOLLER_VAULT_KEY"] = "TXu0kJpQb3y0b7lO8Yv7zQm0p9mJ3f7eYk2lJx3YH0s="
+# SEC096 (6): made per run, so no fixed key in the public copy reads as a leaked secret to a scanner.
+os.environ["PAWPOLLER_VAULT_KEY"] = __import__("base64").urlsafe_b64encode(os.urandom(32)).decode()
 os.environ.pop("PAWPOLLER_VAULT_KEY_FILE", None)
 os.environ["XDG_CONFIG_HOME"] = str(Path(_tmpdir) / "xdg")   # the Linux sign-in entry's folder
 
@@ -148,6 +149,14 @@ def _isolated_db(tmp_path, monkeypatch, _db_template):
     from polling import last_check
     monkeypatch.setattr(last_check, "_skips", {})
     yield
+
+
+@pytest.fixture(autouse=True)
+def _mast_hosts_are_public(monkeypatch):
+    """SEC4811 (3): the Mastodon client looks up its server before it calls it. Tests use made-up names and stand-in
+    transports, so no test asks real DNS. test_mast_redirect_same_server checks the real rule."""
+    import clients.mast.client as mast_client
+    monkeypatch.setattr(mast_client, "_is_public", lambda host: True)
 
 
 @pytest.fixture(autouse=True)

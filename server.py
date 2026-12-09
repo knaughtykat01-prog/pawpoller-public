@@ -687,14 +687,22 @@ def _reset_password(port: int | None = None) -> int:
         return 1
     print("Password changed.")
     if config.get_settings().get("auth_totp_enabled"):
-        if _ask_yes("Two-step sign-in is on. Turn it off too? Only if you've lost your authenticator app and your "
-                    "backup codes. Type y and press Enter to turn it off, or just press Enter to keep it: "):
-            config.delete_settings_keys(["auth_totp_secret", "auth_totp_enabled",
-                                         "auth_totp_pending_secret", "auth_totp_backup_codes"])
+        if not _ask_yes("Two-step sign-in is on. Turn it off too? Only if you've lost your authenticator app and your "
+                        "backup codes. Type y and press Enter to turn it off, or just press Enter to keep it: "):
+            print("Two-step sign-in stays on.")
+        elif _app_running(config.DASHBOARD_PORT, port or config.DASHBOARD_PORT):
+            # SEC4923 (2): the question can wait while PawPoller is started, and it would write its settings back.
+            print("PawPoller was started while this asked, so two-step sign-in stays on. Close PawPoller and run this "
+                  "again to turn it off.")
+        else:
+            try:
+                config.delete_settings_keys(["auth_totp_secret", "auth_totp_enabled",
+                                             "auth_totp_pending_secret", "auth_totp_backup_codes"])
+            except Exception as e:                   # SEC4923 (3): said in the window, which stays open to be read
+                print(f"Could not turn two-step sign-in off: {e}")
+                return 1
             logger.info("TOTP 2FA disabled by the console reset")
             print("Two-step sign-in is off. Once you're in, turn it on again in Settings, then Security, with a new key.")
-        else:
-            print("Two-step sign-in stays on.")
     print("Start PawPoller again and sign in.")
     print("If someone else may have got in, open Settings, then Security, then API keys, and remove any you don't recognise.")
     return 0
@@ -702,7 +710,8 @@ def _reset_password(port: int | None = None) -> int:
 
 def _ask_yes(prompt: str) -> bool:
     """A yes/no question in the reset's console; anything but y or yes is no. The Windows build is a windowed
-    program with no stdin, so there it reads the console itself, as getpass does."""
+    program with no stdin, so there it reads the console itself, as getpass does. Elsewhere it reads the terminal
+    as getpass does, never stdin (SEC4923 (1)): `yes | ... --reset-password` must not answer it; no terminal is no."""
     print(prompt, end="", flush=True)
     if sys.platform == "win32":
         import msvcrt
@@ -719,8 +728,9 @@ def _ask_yes(prompt: str) -> bool:
         answer = "".join(typed)
     else:
         try:
-            answer = input()
-        except (EOFError, KeyboardInterrupt):
+            with open("/dev/tty", encoding="utf-8", errors="replace") as tty:
+                answer = tty.readline()
+        except (OSError, KeyboardInterrupt):
             answer = ""
     return answer.strip().lower() in ("y", "yes")
 

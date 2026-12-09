@@ -419,7 +419,7 @@ def test_the_relauncher_quotes_the_executable_path():
     assert "shlex.quote" in src, "the bash branch must quote the exe path"
     # Windows: `%` is legal in an NTFS filename and cmd expands `%VAR%` even
     # inside quotes, so quoting is not enough — doubling is what escapes it.
-    assert 'replace("%", "%%")' in src, "the batch branch must escape percent"
+    assert "bat_path(exe)" in src and updater.bat_path("C:\\a%OS%b") == "C:\\a%%OS%%b", "the batch branch must escape percent"
 
 
 def test_the_relauncher_never_interpolates_a_raw_path():

@@ -1187,6 +1187,7 @@ def _fa_notice(page: str) -> str:
         chunk = re.split(r"</section>|<form", page[m.end():m.end() + 3000], maxsplit=1)[0]
         words = re.sub(r"\s+", " ", _strip_tags(re.sub(r"<[^>]+>", " ", chunk))).strip()
         words = re.sub(r"^System Message\s*", "", words)
+        words = re.sub(r"[<>]", "", words)      # SEC087 (10): un-escaped, so no screen can ever take it as markup
         if words:
             return words[:200]
     return ""

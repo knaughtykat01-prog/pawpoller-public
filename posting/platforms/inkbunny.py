@@ -15,7 +15,8 @@ Edit flow:
 Rating mapping:
   General  → all tags "no"
   Mature   → tag[2]="yes" (Nudity — Nonsexual)
-  Adult    → tag[4]="yes" (Sexual Situations — Strong), tag[5]="yes"
+  Adult    → tag[2]="yes", tag[4]="yes" (Sexual Themes). tag[3] (Violence) and tag[5] (Strong Violence)
+             are never set by the rating alone.
 """
 
 from __future__ import annotations
@@ -326,8 +327,8 @@ def _media_kind(package: StoryUploadPackage) -> str:
 def _rating_to_tags(rating: str) -> dict:
     """Convert a rating string to IB rating tag flags."""
     r = rating.lower()
-    if r in ("adult", "explicit", "nsfw"):
-        return {"rating_tag_2": "yes", "rating_tag_3": "no", "rating_tag_4": "yes", "rating_tag_5": "yes"}
+    if r in ("adult", "explicit", "nsfw"):    # tag[5] is Strong Violence (Inkbunny's API page): never by default
+        return {"rating_tag_2": "yes", "rating_tag_3": "no", "rating_tag_4": "yes", "rating_tag_5": "no"}
     elif r in ("mature", "questionable"):
         return {"rating_tag_2": "yes", "rating_tag_3": "no", "rating_tag_4": "no", "rating_tag_5": "no"}
     else:  # general

@@ -209,6 +209,58 @@ class TestTheFetch:
             announce._http_get(big)
         assert e.value.reason == "too_big"
 
+    def test_a_host_that_drips_bytes_hits_the_overall_deadline(self, key, monkeypatch):
+        """SEC089 (10): the 10 s timeout is per read, so a slow drip held a thread; the whole answer has a limit."""
+        clock = iter(range(0, 10_000, 30))
+        monkeypatch.setattr(announce.time, "monotonic", lambda: next(clock))
+        drip = httpx.MockTransport(lambda r: httpx.Response(200, content=iter([b"x"] * 100)))
+        with pytest.raises(announce.Refused) as e:
+            announce._http_get(drip)
+        assert e.value.reason == "too_slow"
+
+    def test_a_raising_settings_read_is_a_failure_and_the_loop_lives_on(self, key, monkeypatch):
+        """SEC089 (11): enabled() ran before the try, so one raising read ended the hourly loop until restart."""
+        import asyncio
+
+        def broken(*a, **k):
+            raise OSError("settings busy")
+        monkeypatch.setattr(announce, "enabled", broken)
+        assert announce.fetch_once(lambda: _file(key)) == "unreachable"
+        calls, sleeps = [], []
+
+        def boom():
+            calls.append(1)
+            raise RuntimeError("anything")
+
+        async def fake_sleep(s):
+            sleeps.append(s)
+            if len(sleeps) > 2:
+                raise asyncio.CancelledError
+        monkeypatch.setattr(announce, "fetch_once", boom)
+        monkeypatch.setattr(announce.asyncio, "sleep", fake_sleep)
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(announce.loop())
+        assert len(calls) == 2, "the loop went on after a raising check"
+
+    def test_switching_on_twice_starts_one_check(self, key, monkeypatch):
+        """SEC089 (12): each off-then-on of the switch was its own request to GitHub."""
+        import threading
+        gate, calls = threading.Event(), []
+        monkeypatch.delenv("PAWPOLLER_ANNOUNCE_LOOP", raising=False)
+        monkeypatch.setattr(announce, "fetch_once", lambda: calls.append(1) or gate.wait(5))
+        announce.fetch_soon()
+        announce.fetch_soon()
+        gate.set()
+        for t in [t for t in threading.enumerate() if t.name == "announce-fetch"]:
+            t.join(5)
+        assert calls == [1]
+        assert announce._soon.acquire(blocking=False)      # freed when the check ended
+        announce._soon.release()
+
+    def test_a_lone_surrogate_in_the_state_file_shows_nothing(self, key):
+        announce._state_path().write_text(json.dumps({"file": "\ud800", "issued_at": _t()}), encoding="utf-8")
+        assert announce.load() == []
+
     def test_too_many_requests_is_a_plain_failure(self, key):
         busy = httpx.MockTransport(lambda r: httpx.Response(429, headers={"retry-after": "3600"}))
         assert announce.fetch_once(lambda: announce._http_get(busy)) == "status"

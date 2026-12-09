@@ -205,10 +205,14 @@ async def fa_full_resync():
     """Force full FA resync -- re-scrapes all submissions regardless of changes.
 
     Mirrors IB's /api/poll/full-resync. Useful for recovering from data
-    inconsistencies or after schema changes.
+    inconsistencies or after schema changes. Every enabled FA account, in turn, as the scheduled poll goes
+    (FAFULLACCT): since spec 092 a normal poll reads only what is due, and this read only the default account.
     """
+    import functools
+    from polling.multi_account import poll_platform_accounts
     try:
-        spawn_poll(run_fa_poll_cycle(force_full=True), "run_fa_poll_cycle full-resync")
+        spawn_poll(poll_platform_accounts("fa", run_cycle=functools.partial(run_fa_poll_cycle, force_full=True)),
+                   "run_fa_poll_cycle full-resync")
         return {"status": "started"}
     # Let an explicit HTTPException through — the ownership guard in
     # spawn_poll raises 409 here, and the blanket handler below would
