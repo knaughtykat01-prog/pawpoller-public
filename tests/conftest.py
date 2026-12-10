@@ -334,6 +334,17 @@ def upload_file(tmp_path):
     return str(f)
 
 
+def pytest_configure(config):
+    """FULLRUNLOCK: a second full run on this computer refuses to start (tests/fullrun_lock.py)."""
+    from tests import fullrun_lock
+    fullrun_lock.take(config)
+
+
+def pytest_unconfigure(config):
+    from tests import fullrun_lock
+    fullrun_lock.release(config)
+
+
 def pytest_collection_modifyitems(config, items):
     """Inside the release image (4.43.2) skip tests that read repo-only files.
 

@@ -95,7 +95,8 @@ def test_the_old_path_is_gone_from_the_client_entirely():
 
 def test_the_detail_call_uses_the_same_map():
     c = _client([None])
-    asyncio.run(c.get_content_detail(1355937, "image"))
+    with pytest.raises(RuntimeError, match="could not be read"):      # MISSINGEMPTY: never a zero-filled piece
+        asyncio.run(c.get_content_detail(1355937, "image"))
     assert c.calls[0][0].endswith("/galleries/images/1355937/")
 
 

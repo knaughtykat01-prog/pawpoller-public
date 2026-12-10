@@ -264,7 +264,7 @@ async def _decide(run_id: int, action: str):
     return {"state": state}
 
 
-@ttv_router.post("/golive/runs/{run_id}/post")
+@ttv_router.post("/golive/runs/{run_id:int}/post")
 async def ttv_golive_post(run_id: int):
     return await _decide(run_id, "post")
 

@@ -425,6 +425,31 @@ def _promo_image(promo_id) -> str | None:
     return str(p) if p.is_file() else None
 
 
+def chapter_stem(index: int, title: str) -> str:
+    """The name a rebuild gives chapter `index`'s files (`Chapter_2_The_Storm`), without the extension."""
+    title = re.sub(r"^(Chapter|Part|Prelude|Epilogue)\s*\d*:?\s*", "", title).strip()
+    safe = re.sub(r"[^\w\s()-]", "", title).replace(" ", "_")
+    return f"Chapter_{index}_{safe}"
+
+
+def chapters_in(master_text: str) -> list[dict]:
+    """story.json's chapter list from MASTER.md's `# ` headings, read as the chapter split and the editor's chapter
+    panel read them (the first heading is the title). Lines end in LF: read_text turns a CR into one. Each names
+    its files exactly: matched by number, an older rebuild's `Chapter_2_Untitled` file could be posted instead."""
+    from editor.converter import detect_chapters
+    return [{"index": i, "title": ch["title"], "filename": chapter_stem(i, ch["title"])}
+            for i, ch in enumerate(detect_chapters(master_text)[1:], start=1)]
+
+
+def _chapters_from_master(story_path: Path) -> list[dict]:
+    """MASTER.md's chapters, for a story New story marked `chapters_from_master` (4.93.4). Stored at create, the
+    count went stale when a chapter was added and the "Untitled" titles outranked a rename. [] when none to read."""
+    try:
+        return chapters_in((story_path / "Markdown" / "MASTER.md").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return []
+
+
 def _load_from_story_json(story_name: str, story_path: Path, json_path: Path) -> StoryInfo:
     """Load story metadata from story.json."""
     data = json.loads(json_path.read_text(encoding="utf-8"))
@@ -444,7 +469,10 @@ def _load_from_story_json(story_name: str, story_path: Path, json_path: Path) ->
         for ch in manifest.get("chapters", []):
             manifest_chapters[ch.get("number", ch.get("index", 0))] = ch
 
-    for ch_data in data.get("chapter_info", []):
+    # Only New story's mark reads an empty list from MASTER.md: read for every story, a work posted whole to AO3
+    # would be split by its next update, the added chapters hidden as drafts (4.93.4 security review).
+    stored = data.get("chapter_info") or []
+    for ch_data in stored or (_chapters_from_master(story_path) if data.get("chapters_from_master") is True else []):
         idx = ch_data.get("index", 0)
         manifest_ch = manifest_chapters.get(idx, {})
         # Derive ``filename`` from any format path in ``files`` — they all
@@ -456,6 +484,7 @@ def _load_from_story_json(story_name: str, story_path: Path, json_path: Path) ->
                 if isinstance(path_str, str) and path_str:
                     ch_filename = Path(path_str).stem
                     break
+        ch_filename = ch_filename or ch_data.get("filename", "")        # a marked story: no manifest
         chapters.append(ChapterInfo(
             index=idx,
             title=ch_data.get("title", ""),
@@ -658,6 +687,61 @@ def _load_from_legacy(story_name: str, story_path: Path) -> StoryInfo:
         thumbnail_path=thumbnail_path,
         chapter_thumbnails=chapter_thumbnails,
     )
+
+
+# EMPTYCHAPTER: a line that is not words. Blank, a marker comment, a scene break, or a heading (a sub-heading alone
+# is not words either: alpha's spec 108 FR-SEC-001).
+_NOT_WORDS = re.compile(r"\s*(<!--.*?-->|-{3,}|\*\s*\*\s*\*|#{1,6}(\s.*)?)?\s*")
+_CHAPTER_HEAD = re.compile(r"#\s+\S")          # what editor.converter.detect_chapters counts as a chapter
+
+
+def empty_chapters(story: StoryInfo) -> list[int]:
+    """EMPTYCHAPTER: the chapters (from 1) of MASTER.md's body that have no words.
+
+    [] when it can't tell, so nothing is refused on a guess: no MASTER.md, no `@body` anchor, words before the first
+    chapter heading (which chapter they are is unclear), or a chapter count unlike the story's own."""
+    if not getattr(story, "path", None):
+        return []
+    try:
+        text = (Path(story.path) / "Markdown" / "MASTER.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    except (OSError, UnicodeDecodeError):
+        return []
+    from editor.converter import parse_front_matter
+    fm = parse_front_matter(text)
+    if fm is None:
+        return []
+    has: list[bool] = []
+    preamble = False
+    for line in text.split("\n")[fm.body_start_line + 1:]:
+        if line.strip() == "<!-- @story-end -->":
+            break
+        if _CHAPTER_HEAD.match(line.strip()):
+            has.append(False)
+        elif not _NOT_WORDS.fullmatch(line):
+            if has:
+                has[-1] = True
+            else:
+                preamble = True
+    if not has:                                       # no chapter headings: the body is one chapter
+        return [] if preamble else [1]
+    total = getattr(story, "total_chapters", 0)
+    if preamble or (total and len(has) != total):
+        return []
+    return [i + 1 for i, h in enumerate(has) if not h]
+
+
+def empty_refusal(empties: list[int], chapter_index: int, whole: bool) -> str | None:
+    """EMPTYCHAPTER: one sentence when this post would carry a chapter with no words, else None. `whole`: the post
+    carries every chapter (the full story, or a site that posts the whole work at once)."""
+    hit = empties if (whole or chapter_index == 0) else [n for n in empties if n == chapter_index]
+    if not hit:
+        return None
+    names = ("Chapter " + str(hit[0])) if len(hit) == 1 else (
+        "Chapters " + ", ".join(map(str, hit[:-1])) + " and " + str(hit[-1]))
+    verb = "has" if len(hit) == 1 else "have"
+    if chapter_index and not whole:
+        return f"{names} {verb} no words yet, so it isn't posted. Write it first."
+    return f"{names} {verb} no words yet. This post carries every chapter, so nothing goes until they all have words."
 
 
 def build_package(

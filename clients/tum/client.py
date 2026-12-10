@@ -266,6 +266,8 @@ class TumClient:
                  "notes_info": "false", "reblog_info": "false", "filter": "text"},
             )
             posts = ((data or {}).get("response") or {}).get("posts") if isinstance(data, dict) else None
+            if posts is None and not all_posts:   # MISSINGEMPTY: a failed first page is not an empty blog
+                raise RuntimeError("TUM: the first page of posts could not be read")
             if not posts:
                 break
 

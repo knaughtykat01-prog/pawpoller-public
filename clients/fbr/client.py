@@ -125,6 +125,8 @@ class FurbooruClient:
             data = await self._get_json("/api/v1/json/search/images", {
                 "q": q, "sf": "id", "sd": "desc",
                 "per_page": PER_PAGE, "page": page})
+            if data is None and not items:   # MISSINGEMPTY: a failed first page is not an empty gallery
+                raise RuntimeError("fbr: the first page of images could not be read")
             images = (data or {}).get("images") or []
             if not images:
                 break

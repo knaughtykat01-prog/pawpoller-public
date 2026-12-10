@@ -26,6 +26,7 @@ from polling import notifications
 from polling.site_turns import site_turn
 
 logger = logging.getLogger(__name__)
+_METRICS = ("views", "likes", "reposts", "replies", "quotes")
 
 # -- Progress tracking --------------------------------------------------------
 thr_poll_progress = {
@@ -160,13 +161,19 @@ async def run_thr_poll_cycle(account_id: int | None = None, force_full: bool = F
                                 message=f"Processing post {idx}/{len(details)}...")
             try:
                 uri = detail["post_uri"]
+                prev = thr_queries.get_thr_submission(conn, uri)
+                if prev and detail.get("stats_unknown"):
+                    # MISSINGEMPTY: the insights read failed. Keep the stored numbers, write no snapshot and send no
+                    # notification. Zeros here read as a drop to 0, and the next poll announced every like as new.
+                    thr_queries.upsert_thr_submission(conn, {**detail, **{k: prev.get(k) or 0 for k in _METRICS}},
+                                                      account_id)  # pyright: ignore[reportArgumentType]
+                    continue
                 views = detail.get("views", 0)
                 likes = detail.get("likes", 0)
                 reposts = detail.get("reposts", 0)
                 replies = detail.get("replies", 0)
                 quotes = detail.get("quotes", 0)
 
-                prev = thr_queries.get_thr_submission(conn, uri)
                 if prev and (likes > prev.get("likes", 0)
                              or replies > prev.get("replies", 0)):
                     new_activity_details.append(notifications.activity_item(

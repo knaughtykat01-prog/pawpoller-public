@@ -273,3 +273,24 @@ def test_the_platform_is_registered_everywhere_the_pickers_and_tests_look():
     dash = open("dashboard.py", encoding="utf-8").read()
     assert '"/feed/"' in dash.split("_AUTH_EXEMPT_PREFIXES = ")[1].split("\n")[0]
     assert "media-src 'self'" in dash
+
+
+def test_cover_art_is_made_beside_its_cache_file(monkeypatch):
+    """os.replace can't move a file across drives (WinError 17) or filesystems (EXDEV on Linux, e.g. a Docker
+    volume), so a cover made in the system temp folder never reached the cache."""
+    from PIL import Image
+
+    from routes import podcast_api
+    src = podcast_api._cache_dir().parent / "poster_src.png"
+    Image.new("RGB", (40, 20), "red").save(src)
+    real = os.replace
+
+    def same_folder_only(a, b):
+        if os.path.dirname(os.path.abspath(a)) != os.path.dirname(os.path.abspath(b)):
+            raise OSError(18, "Invalid cross-device link")
+        return real(a, b)
+    monkeypatch.setattr(os, "replace", same_folder_only)
+    out = podcast_api._fitted(str(src), "ep_cross_drive.jpg", 64)
+    assert out and out.is_file()
+    with Image.open(out) as im:
+        assert im.size == (64, 64)

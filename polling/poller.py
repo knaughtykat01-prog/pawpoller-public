@@ -64,6 +64,10 @@ _poll_lock = threading.Lock()
 # flood with "new" alerts for items that already existed. Tracks which accounts
 # have completed their first cycle.
 _first_poll_done: set[int] = set()
+# MISSINGEMPTY: (kind, submission id) whose fave or comment fetch failed. The snapshot has already moved past the
+# count rise that gates the fetch, so without this the fetch waits for the next rise.
+# shortcut: lost on restart, then the fetch waits for the next rise; persist it if that bites.
+_refetch: set[tuple[str, int]] = set()
 
 
 def _update_progress(phase: str, current: int = 0, total: int = 0, message: str = ""):
@@ -363,7 +367,7 @@ async def run_poll_cycle(account_id: int | None = None, force_full: bool = False
                 #      and it already has faves.
                 # A small delay (FAVE_REQUEST_DELAY_SECONDS) is inserted
                 # before each call to stay within rate limits.
-                should_fetch_faves = force_full and faves > 0
+                should_fetch_faves = (force_full or ("faves", sub_id) in _refetch) and faves > 0
                 if not should_fetch_faves:
                     if prev_faves is not None and faves > prev_faves:
                         should_fetch_faves = True
@@ -373,22 +377,29 @@ async def run_poll_cycle(account_id: int | None = None, force_full: bool = False
                 if should_fetch_faves:
                     logger.info("Submission %d: fetching faving users (faves=%d, force=%s)", sub_id, faves, force_full)
                     await asyncio.sleep(config.FAVE_REQUEST_DELAY_SECONDS)
-                    faving_users = await client.get_faving_users(sub_id)
-                    # Batch insert: get existing user_ids first to identify new ones
-                    existing_ids = {r["user_id"] for r in queries.get_faving_users(conn, sub_id)}
-                    new_count = queries.upsert_faving_users_batch(conn, account_id, sub_id, faving_users)
-                    conn.commit()
-                    stats["new_faves_found"] += new_count
-                    for user in faving_users:
-                        if user["user_id"] not in existing_ids:
-                            new_fave_details.append({"username": user["username"], "id": sub_id, "title": db_dict.get("title", "")})
+                    try:
+                        faving_users = await client.get_faving_users(sub_id)
+                    except Exception as fe:
+                        _refetch.add(("faves", sub_id))
+                        logger.warning("Failed to fetch faving users for %d (tried again next poll): %s", sub_id, fe)
+                        faving_users = None
+                    if faving_users is not None:
+                        _refetch.discard(("faves", sub_id))
+                        # Batch insert: get existing user_ids first to identify new ones
+                        existing_ids = {r["user_id"] for r in queries.get_faving_users(conn, sub_id)}
+                        new_count = queries.upsert_faving_users_batch(conn, account_id, sub_id, faving_users)
+                        conn.commit()
+                        stats["new_faves_found"] += new_count
+                        for user in faving_users:
+                            if user["user_id"] not in existing_ids:
+                                new_fave_details.append({"username": user["username"], "id": sub_id, "title": db_dict.get("title", "")})
 
                 # ── Step 6: Scrape comments (conditional) ──────
                 # Same delta-based logic as faves: only scrape when the
                 # comment count has increased or on force_full.  Comments
                 # are scraped from the submission page HTML rather than a
                 # dedicated API endpoint (Inkbunny doesn't expose one).
-                should_fetch_comments = force_full and comments > 0
+                should_fetch_comments = (force_full or ("comments", sub_id) in _refetch) and comments > 0
                 if not should_fetch_comments:
                     if (prev_comments is not None and comments > prev_comments) or \
                        (prev_comments is None and comments > 0):
@@ -410,9 +421,11 @@ async def run_poll_cycle(account_id: int | None = None, force_full: bool = False
                                 new_comment_details.append({"username": c.get("username", ""), "id": sub_id, "title": db_dict.get("title", "")})
                         # Release the write lock before the next iteration's awaits.
                         conn.commit()
+                        _refetch.discard(("comments", sub_id))
                     except Exception as ce:
                         # Comment scraping failures are non-fatal --
                         # the rest of the submission data is still valid.
+                        _refetch.add(("comments", sub_id))
                         logger.warning("Failed to scrape comments for %d: %s", sub_id, ce, exc_info=True)
 
             except Exception as e:

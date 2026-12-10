@@ -321,6 +321,8 @@ class SoFurryClient:
                             handle, real)
                         handle = real
                         continue
+                if not out:   # MISSINGEMPTY: a failed first page is not an empty gallery
+                    raise
                 logger.warning("SF: gallery listing failed on page %d: %s", page, e)
                 break
 

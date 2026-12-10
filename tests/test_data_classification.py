@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # data of their own.
 _SKIP_DIRS = {"tests", "site", "_archive", "build", "dist", "node_modules", "prototype", "qa", "scripts",
               "scripts_utils", "deploy", "__pycache__", ".specify", ".plan", "testing", "server-update",
-              "specs", "docs", "installer", "assets", "data", "logs", ".git", ".venv", "venv"}
+              "specs", "docs", "installer", "assets", "data", "logs", ".git", ".venv", "venv",
+              ".claude"}     # the Spec Kit skills: the walk script seeds a throwaway demo's settings, not the app's
 
 
 def _app_files(*suffixes):

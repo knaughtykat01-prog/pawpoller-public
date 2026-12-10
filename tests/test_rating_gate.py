@@ -44,7 +44,8 @@ class _SfwSite(PlatformPoster):
 
 
 def test_the_rating_ladder_and_its_aliases():
-    assert [rating_rank(r) for r in ("general", "safe", "sfw", "g", "", None)] == [0] * 6
+    assert [rating_rank(r) for r in ("general", "safe", "sfw", "g")] == [0] * 4
+    assert [rating_rank(r) for r in ("", None, "e")] == [2] * 3    # SEC084 (1): none counts as adult; `e` is e621's explicit
     assert [rating_rank(r) for r in ("mature", "questionable", "m", "teen")] == [1] * 4
     assert [rating_rank(r) for r in ("adult", "explicit", "nsfw", "x")] == [2] * 4
     assert rating_rank("something-new") == 2                    # unknown never leaks onto an SFW site
@@ -60,6 +61,9 @@ def test_a_site_refuses_above_its_ceiling_with_the_reason_and_takes_the_rest():
     # the combined gate: the media-kind sentence wins when both fail
     assert p.refusal(_pkg("adult", file_type="png", media_kind="image")).startswith("SampleTube doesn't take png image")
     assert p.refusal(_pkg("adult")) == r and p.refusal(_pkg("general")) is None
+    # SEC084 (1): no rating counts as adult, and the sentence says why
+    assert p.rating_refusal(_pkg("")) == ("SampleTube takes work up to mature, and this has no rating yet, so it counts "
+                                          "as adult. Rate it first.")
     # base validate() carries the same refusal
     assert r in p.validate(_pkg("adult"))
 

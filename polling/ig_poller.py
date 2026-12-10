@@ -165,6 +165,10 @@ async def run_ig_poll_cycle(account_id: int | None = None, force_full: bool = Fa
                               message=f"Processing post {idx}/{len(details)}...")
             try:
                 uri = detail["post_uri"]
+                prev = ig_queries.get_ig_submission(conn, uri)
+                if prev and detail.get("insights_unknown"):
+                    # MISSINGEMPTY: the insights read failed. Keep the stored figures, not zeros.
+                    detail = {**detail, **{k: prev.get(k) or 0 for k in ("views", "reach", "saved", "shares")}}
                 views = detail.get("views", 0)
                 reach = detail.get("reach", 0)
                 likes = detail.get("likes", 0)
@@ -172,7 +176,6 @@ async def run_ig_poll_cycle(account_id: int | None = None, force_full: bool = Fa
                 saved = detail.get("saved", 0)
                 shares = detail.get("shares", 0)
 
-                prev = ig_queries.get_ig_submission(conn, uri)
                 if prev and (likes > prev.get("likes", 0)
                              or comments > prev.get("comments", 0)):
                     new_activity_details.append(notifications.activity_item(

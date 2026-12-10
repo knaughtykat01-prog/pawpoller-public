@@ -346,12 +346,9 @@ class IKClient:
         data = await self._get_json(f"{_API_BASE}/{endpoint}/{content_id}/")
 
         if not data or not isinstance(data, dict):
-            return {
-                "content_id": content_id, "title": "", "username": self.target_user,
-                "likes": 0, "comments_count": 0, "reshares": 0,
-                "keywords": [], "link": f"{_WEB_BASE}/{self.target_user}/gallery/{content_id}",
-                "description": "", "content_type": content_type, "posted_at": "",
-            }
+            # MISSINGEMPTY: raise so the batch skips it. A zero-filled piece read as a drop to 0, and the next poll
+            # announced every like as new.
+            raise RuntimeError(f"IK: {content_type} {content_id} could not be read")
 
         detail = {
             "content_id": int(data.get("id", content_id)),

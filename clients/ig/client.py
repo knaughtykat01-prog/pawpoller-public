@@ -291,7 +291,8 @@ class IgClient:
                         "IG: media listing stopped early — page %d did not load, so this is "
                         "%d posts and not necessarily all of them",
                         _page_safety + 1, len(all_posts))
-                break
+                    break
+                raise RuntimeError("IG: the first page of posts could not be read")   # MISSINGEMPTY
             posts = data.get("data") or []
             for post in posts:
                 pid = str(post.get("id", ""))
@@ -311,28 +312,29 @@ class IgClient:
 
     # -- Post Details ---------------------------------------------------------
 
-    async def _get_insights(self, media_id: str) -> dict:
-        """Fetch per-post insights. Returns {views, reach, saved, shares}.
+    async def _get_insights(self, media_id: str) -> dict | None:
+        """Fetch per-post insights. Returns {views, reach, saved, shares}, or None when the read failed.
 
-        Instagram's insights endpoint 400s the whole call if a metric is invalid
-        for that media type, so on any error we just return zeroes — the likes and
-        comments (the core counts) still come from the media object regardless."""
+        Instagram's insights endpoint 400s the whole call if a metric is invalid for that media type. The likes and
+        comments (the core counts) still come from the media object regardless. MISSINGEMPTY: a failed read is not
+        zero views, so the poller keeps the stored figures."""
         data = await self._get_json(
             f"{_API_BASE}/{media_id}/insights",
             {"metric": _INSIGHT_METRICS},
         )
+        if not data or not isinstance(data, dict):
+            return None
         out = {"views": 0, "reach": 0, "saved": 0, "shares": 0}
-        if data and isinstance(data, dict):
-            for m in data.get("data", []) or []:
-                name = m.get("name")
-                if name not in out:
-                    continue
-                # Instagram returns values[].value for media insights.
-                if "total_value" in m:
-                    out[name] = _safe_int((m.get("total_value") or {}).get("value", 0))
-                else:
-                    vals = m.get("values") or []
-                    out[name] = _safe_int(vals[0].get("value", 0)) if vals else 0
+        for m in data.get("data", []) or []:
+            name = m.get("name")
+            if name not in out:
+                continue
+            # Instagram returns values[].value for media insights.
+            if "total_value" in m:
+                out[name] = _safe_int((m.get("total_value") or {}).get("value", 0))
+            else:
+                vals = m.get("values") or []
+                out[name] = _safe_int(vals[0].get("value", 0)) if vals else 0
         return out
 
     async def get_post_details_batch(self, items: list[dict]) -> list[dict]:
@@ -344,11 +346,13 @@ class IgClient:
             if i > 0:
                 await asyncio.sleep(config.IG_REQUEST_DELAY_SECONDS)
             try:
-                insights = await self._get_insights(uri) if uri else {}
+                insights = await self._get_insights(uri) if uri else None
             except Exception as e:
                 logger.warning("IG: insights failed for %s: %s", uri, e)
-                insights = {}
-            details.append(self._parse_post(post, insights))
+                insights = None
+            detail = self._parse_post(post, insights or {})
+            detail["insights_unknown"] = insights is None     # the poller keeps the stored views, reach, saves, shares
+            details.append(detail)
         return details
 
     # -- Parsing Helpers ------------------------------------------------------

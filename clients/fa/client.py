@@ -375,10 +375,9 @@ class FAClient:
         )
         resp.raise_for_status()
         items = resp.json()
-        # FAExport should return a list; if it returns something else
-        # (e.g. an error object), treat it as empty.
+        # MISSINGEMPTY: an error object is not an empty page. Raise, as an HTTP error already does.
         if not isinstance(items, list):
-            return []
+            raise RuntimeError(f"FA: gallery page {page} could not be read")
         return items
 
     async def get_all_gallery_ids(self) -> list[dict]:
@@ -464,9 +463,9 @@ class FAClient:
         )
         resp.raise_for_status()
         raw_comments = resp.json()
-        # Guard against unexpected response shapes (e.g. error objects)
+        # MISSINGEMPTY: an error object is not "no comments". Raise, and the poller tries again next poll.
         if not isinstance(raw_comments, list):
-            return []
+            raise RuntimeError(f"FA: comments for {submission_id} could not be read")
         return [self._normalize_comment(c, submission_id) for c in raw_comments]
 
     # ── Profile Sniff (Spam Detection) ──────────────────────

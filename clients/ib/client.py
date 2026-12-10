@@ -272,9 +272,8 @@ class InkbunnyClient:
     async def get_faving_users(self, submission_id: int) -> list[dict]:
         """Get all users who faved a submission.
 
-        Returns a list of {user_id, username} dicts. On API error (e.g. submission
-        deleted or private), logs a warning and returns an empty list rather than
-        raising -- this keeps batch processing from halting on a single failure.
+        Returns a list of {user_id, username} dicts. Raises on an API error (e.g. submission deleted or private):
+        MISSINGEMPTY, an error is not "no faves", and the poller tries a failed fetch again on its next poll.
         """
         resp = await self._http.post(
             f"{config.INKBUNNY_API_BASE}/api_submissionfavingusers.php",
@@ -283,8 +282,7 @@ class InkbunnyClient:
         resp.raise_for_status()
         data = resp.json()
         if "error_code" in data:
-            logger.warning("Faving users error for %d: %s", submission_id, data)
-            return []
+            raise RuntimeError(f"IB: faving users for {submission_id} could not be read: {data}")
 
         result = FavingUsersResponse(**data)
         return [{"user_id": int(u.user_id), "username": u.username} for u in result.favingusers]
@@ -385,6 +383,7 @@ class InkbunnyClient:
             raise RuntimeError("Inkbunny refused the web sign-in this poll (often a rate limit); comments skipped")
 
         resp = await self._web_http.get(f"{config.INKBUNNY_API_BASE}/s/{submission_id}")
+        resp.raise_for_status()     # MISSINGEMPTY: an error page is not "no comments"
         page_html = resp.text
 
         comments = []

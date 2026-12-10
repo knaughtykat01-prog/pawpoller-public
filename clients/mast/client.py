@@ -308,7 +308,9 @@ class MastClient:
                 f"/api/v1/accounts/{self._account_id}/statuses",
                 params=params,
             )
-            if not data or not isinstance(data, list):
+            if not isinstance(data, list):
+                if not all_posts:   # MISSINGEMPTY: a failed first page is not an empty account
+                    raise RuntimeError("MAST: the first page of posts could not be read")
                 break
             if not data:
                 break

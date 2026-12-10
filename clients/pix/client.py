@@ -220,6 +220,8 @@ class PixClient:
         for _page_safety in range(2000):
             data = await self._get_json(url, params)
             if not data or not isinstance(data, dict):
+                if not items:   # MISSINGEMPTY: a failed first page is not an empty account
+                    raise RuntimeError(f"PIX: the first page of {key} could not be read")
                 break
             works = data.get(key) or []
             for w in works:

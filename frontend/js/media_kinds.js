@@ -61,7 +61,7 @@
         RATING_WORD: ['general', 'mature', 'adult'],
         ratingRank(r) {
             const k = String(r || '').trim().toLowerCase();
-            if (['general', 'safe', 'sfw', 'g', 's', 'e', 'everyone', ''].includes(k)) return 0;
+            if (['general', 'safe', 'sfw', 'g', 's', 'everyone'].includes(k)) return 0;     // SEC084 (1): no rating counts as adult
             if (['mature', 'questionable', 'm', 'q', 'teen', 't'].includes(k)) return 1;
             return 2;
         },

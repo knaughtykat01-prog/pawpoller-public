@@ -76,9 +76,15 @@ def test_a_page_that_keeps_failing_marks_the_listing_partial(client):
 
 def test_an_account_with_no_posts_is_not_partial(client):
     """Nothing fetched is a different thing from a walk that broke part-way."""
-    posts, _ = _walk(client, [None, None])
+    posts, _ = _walk(client, [{"data": []}])
     assert posts == []
     assert client.partial_fetch is False
+
+
+def test_a_first_page_that_will_not_load_stops_the_check(client):
+    """MISSINGEMPTY (4.93.4): a first page that fails twice is not an account with no posts."""
+    with pytest.raises(RuntimeError, match="could not be read"):
+        _walk(client, [None, None])
 
 
 def test_the_poller_says_so(client):

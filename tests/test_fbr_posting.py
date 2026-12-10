@@ -23,7 +23,7 @@ def _pkg(tags, rating="adult", file_path="/tmp/x.png", extra=None):
 
 @pytest.mark.parametrize("rating,expected", [
     ("general", "safe"), ("safe", "safe"), ("mature", "questionable"),
-    ("questionable", "questionable"), ("adult", "explicit"), ("", "safe"), ("garbage", "explicit"),
+    ("questionable", "questionable"), ("adult", "explicit"), ("", "explicit"), ("garbage", "explicit"),   # SEC084: unrated is adult
 ])
 def test_rating_tag(rating, expected):
     assert rating_tag(rating) == expected

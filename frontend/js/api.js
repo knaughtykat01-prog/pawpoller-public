@@ -225,6 +225,8 @@ const API = {
     updateAccount(id, body) { return this.patch(`/api/accounts/${id}`, body); },
     testAccountLogin(id) { return this.post(`/api/accounts/${id}/test-login`, {}); },
     deleteAccount(id) { return this.del(`/api/accounts/${id}`); },
+    faRehomeList(id) { return this.get(`/api/accounts/${id}/fa-rehome`); },          // FAREHOME
+    faRehome(id, ids) { return this.post(`/api/accounts/${id}/fa-rehome`, { ids }); },
 
     /* ── Personas (cross-platform account grouping) ────────────── */
     getPersonas() { return this.get('/api/personas'); },

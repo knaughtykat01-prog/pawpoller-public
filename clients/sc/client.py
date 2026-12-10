@@ -239,6 +239,8 @@ class ScClient:
         for _ in range(MAX_PAGES):
             data = await self._get_json(path, params)
             if data is None:
+                if not out:   # MISSINGEMPTY: a failed first page is not an empty account
+                    raise RuntimeError("sc: the first page of tracks could not be read")
                 break
             items = data.get("collection") if isinstance(data, dict) else data
             for t in items or []:

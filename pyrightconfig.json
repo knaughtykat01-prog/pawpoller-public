@@ -1,7 +1,7 @@
 {
   "typeCheckingMode": "basic",
   "pythonVersion": "3.10",
-  "exclude": ["_archive", "build", "dist", ".plan", "handoff", "**/node_modules", "**/__pycache__", ".venv", "venv"],
+  "exclude": ["_archive", "build", "dist", ".plan", "handoff", ".claude", "**/node_modules", "**/__pycache__", ".venv", "venv"],
   "ignore": ["tests"],
   "reportOptionalMemberAccess": "none",
   "reportOptionalSubscript": "none",

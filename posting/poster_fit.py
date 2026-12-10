@@ -16,9 +16,10 @@ import tempfile
 
 
 def fit_poster(source: str, *, size: tuple[int, int], fmt: str = "JPEG",
-               quality: int = 88, max_bytes: int | None = None) -> str | None:
+               quality: int = 88, max_bytes: int | None = None, tmp_dir: str | None = None) -> str | None:
     """Return a temp path holding *source* fitted to ``size`` (w, h) as ``fmt``; None
-    when there is no readable source. The caller deletes the file.
+    when there is no readable source. The caller deletes the file. ``tmp_dir`` puts it in that
+    folder, for a caller that moves it with ``os.replace`` (which can't cross drives).
 
     The crop keeps the centre and covers the target aspect exactly; the resize goes
     both ways (a 1600×900 waveform becomes a 1400×1400 square by cropping the sides
@@ -49,7 +50,7 @@ def fit_poster(source: str, *, size: tuple[int, int], fmt: str = "JPEG",
                 im = im.crop((0, y0, w, y0 + nh))
             im = im.resize((tw, th), Image.LANCZOS)
             suffix = ".jpg" if fmt.upper() == "JPEG" else ".png"
-            fd, out = tempfile.mkstemp(prefix="pp-poster-", suffix=suffix)
+            fd, out = tempfile.mkstemp(prefix="pp-poster-", suffix=suffix, dir=tmp_dir)
             os.close(fd)
             q = quality
             while True:

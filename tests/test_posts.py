@@ -43,6 +43,22 @@ def test_posts_crud_and_publication_upsert(db_conn):
     assert q.get_post_publications(db_conn, pid) == []
 
 
+def test_a_retry_carries_its_own_time_and_a_live_post_keeps_its_first(db_conn):
+    """SEC089 (9): a second failure kept the first attempt's time, so it was dated before a sign-in alert closed in
+    between and didn't reopen it."""
+    pid = q.create_post(db_conn, body="hello", rating="general", now="2026-07-03 00:00:00")
+
+    def at(**kw):
+        q.upsert_post_publication(db_conn, post_id=pid, platform="bsky", account_id=0, **kw)
+        return q.get_post_publications(db_conn, pid)[0]["created_at"]
+
+    assert at(status="failed", error="signed out", now="t1") == "t1"
+    assert at(status="failed", error="signed out", now="t2") == "t2", "the retry's own time"
+    assert at(status="posted", external_url="https://x/1", now="t3") == "t3", "posted on the retry"
+    assert at(status="posted", external_url="https://x/1", now="t4") == "t3", "a live post keeps its first time"
+    assert at(status="failed", error="gone", now="") == "t3", "no time given keeps the stored one"
+
+
 def test_update_post_only_touches_allowed_fields(db_conn):
     pid = q.create_post(db_conn, body="draft", now="t0")
     # created_at is a real column but NOT in the allowed set → must be ignored.

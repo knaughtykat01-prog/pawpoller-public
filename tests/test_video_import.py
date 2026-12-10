@@ -320,3 +320,17 @@ def test_poster_is_capped():
     c = _client(lambda r: httpx.Response(200, headers={"content-length": str(video_media.POSTER_CAP + 1)}))
     with pytest.raises(ValueError, match="picture"):
         artwork_importer._poster(c, "https://pbs.twimg.com/p.jpg")
+
+def test_a_piece_the_site_gave_no_rating_comes_in_needing_one(archive, web):
+    """SEC087 (3): no rating counts as adult, and the import marks it so the operator rates it."""
+    web["https://pbs.twimg.com/n.jpg"] = httpx.Response(200, headers={"content-type": "image/png"}, content=PNG)
+    _store_tweet("1811", [], media_urls=["https://pbs.twimg.com/n.jpg"])
+    _store_tweet("1812", [], media_urls=["https://pbs.twimg.com/n.jpg"])
+    conn = get_connection()
+    conn.execute("UPDATE tw_submissions SET rating = 'general' WHERE submission_id = '1812'")
+    conn.commit()
+    conn.close()
+    unrated = artwork_importer.import_artwork("tw", "1811")["name"]
+    rated = artwork_importer.import_artwork("tw", "1812")["name"]
+    assert artwork_reader.marks_of(unrated).get("needs_rating") is True
+    assert not artwork_reader.marks_of(rated).get("needs_rating")

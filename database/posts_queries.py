@@ -386,7 +386,12 @@ def upsert_post_publication(conn: sqlite3.Connection, *, post_id: int, platform:
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(post_id, platform, account_id) DO UPDATE SET "
         "status=excluded.status, external_id=excluded.external_id, "
-        "external_url=excluded.external_url, error=excluded.error",
+        "external_url=excluded.external_url, error=excluded.error, "
+        # SEC089 (9), the operator 9 Dec: a retry carries its own time, so a second failure isn't dated before a
+        # sign-in alert that was closed in between. A live post written again while still posted keeps its time.
+        "created_at=CASE WHEN excluded.created_at = '' "
+        "  OR (post_publications.status = 'posted' AND excluded.status = 'posted') "
+        "  THEN post_publications.created_at ELSE excluded.created_at END",
         (post_id, platform, account_id, status, external_id, external_url, error, now),
     )
     conn.commit()

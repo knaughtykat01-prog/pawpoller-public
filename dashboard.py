@@ -647,6 +647,11 @@ _SENSITIVE_WHEN_OPEN_PREFIXES = (
     # Spec 084: the Patreon routes read and change a signed-in page; the supporter totals are confidential money.
     "/api/pat/",
     "/api/supporters/",
+    # PEOPLEOPEN, CHARROUTESOPEN: People (artists' names, handles and contact links), tag contacts, and the
+    # characters with their owners. Reads and writes, so a stranger can neither list nor change them.
+    "/api/artists",
+    "/api/posts/contacts",
+    "/api/characters",
 )
 
 # SEC081: on an open instance a stranger on the network can't remove anything: every DELETE (by method, so no route
@@ -657,7 +662,9 @@ _SENSITIVE_WHEN_OPEN_PREFIXES = (
 # ... and promoting a found post (POST /api/masterpieces exactly), which runs the same importer.
 # Spec 089: and hiding things the owner should see: closing an announcement or a Platforms alert, showing
 # alerts again, and the announcements switch. Reading them stays open.
+# FAREHOME: and moving a removed account's FA pieces to another account (an ownership change).
 _DESTROY_WHEN_OPEN = re.compile(r"^POST /api/(masterpieces(/merge(-as-variant)?|/rate)?|posts/[^/]+/remove-from-sites"
+                                r"|accounts/\d+/fa-rehome"
                                 r"|announcements/(close|enabled)|platforms/attention/(close|show))$")
 
 # 4.43.1: everything that PUBLISHES — puts the operator's work or words on a live site,

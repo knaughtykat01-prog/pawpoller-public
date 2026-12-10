@@ -146,6 +146,37 @@ def get_fa_read_times(conn: sqlite3.Connection) -> dict[int, tuple[str | None, i
             for r in conn.execute("SELECT submission_id, updated_at, views, account_id FROM fa_submissions")}
 
 
+def rehome_pieces(conn: sqlite3.Connection, account_id: int, never: set[int]) -> list[dict]:
+    """FAREHOME: FA pieces stored under an account that was removed, whose gallery owner has this account's user name.
+
+    The poll reads them every time and never counts them here, because the upsert keeps the old id. Nothing when
+    this account isn't FA, has no user name, or is marked Never post; a Never post account's old pieces stay put.
+    """
+    acct = conn.execute("SELECT platform, handle FROM accounts WHERE account_id = ?", (account_id,)).fetchone()
+    name = (acct["handle"] or "").strip().lower() if acct and acct["platform"] == "fa" else ""
+    if not name or account_id in never:
+        return []
+    rows = conn.execute(
+        "SELECT submission_id, title, posted_at, account_id FROM fa_submissions "
+        "WHERE lower(trim(username)) = ? AND account_id <> ? "
+        "AND account_id NOT IN (SELECT account_id FROM accounts) ORDER BY posted_at DESC, submission_id DESC",
+        (name, account_id)).fetchall()
+    return [dict(r) for r in rows if r["account_id"] not in never]
+
+
+def rehome(conn: sqlite3.Connection, account_id: int, ids: list[int], never: set[int]) -> int:
+    """FAREHOME: move the pieces the operator OK'd (only those `rehome_pieces` still lists) to *account_id*, with
+    their numbers over time and their comments. One transaction. Returns how many pieces moved."""
+    ok = {r["submission_id"] for r in rehome_pieces(conn, account_id, never)} & {int(i) for i in ids}
+    if not ok:
+        return 0
+    marks = ",".join("?" * len(ok))
+    with conn:
+        for table in ("fa_submissions", "fa_snapshots", "fa_comments"):
+            conn.execute(f"UPDATE {table} SET account_id = ? WHERE submission_id IN ({marks})", (account_id, *ok))
+    return len(ok)
+
+
 def carry_forward_fa_snapshots(conn: sqlite3.Connection, account_id: int, submission_ids: list[int],
                                polled_at: str) -> int:
     """Give each of *submission_ids* that has no snapshot at *polled_at* one with its last real numbers (spec 092).

@@ -155,6 +155,13 @@ class TestFeaturing:
         people = [_p("owner", SECOND, "Alpha"), _p("owner", SECOND, "Beta"), _p("owner", THIRD, "Gamma")]
         assert ac.featuring(people, "fa") == "featuring :iconsecondfur:'s Alpha and Beta and ThirdFur's Gamma"
 
+    def test_on_e621_an_owner_before_a_character_is_not_linked(self):
+        """E621PEOPLE: e621 would read `url's` as the address."""
+        fur = {"name": "SecondFur", "handles": {"e621": "second_fur"}, "mention": {"e621": True}}
+        assert ac.featuring([_p("owner", fur, "Alpha")], "e621") == "featuring SecondFur's Alpha"
+        assert ac.featuring([_p("owner", fur)], "e621") == 'featuring "SecondFur":https://e621.net/users/second_fur'
+        assert ac.featuring([_p("collaborator", fur)], "e621").startswith('with "SecondFur":https://')
+
     def test_fixed_order_and_unknown_roles_dropped(self):
         people = [_p("collaborator", THIRD), _p("owner", SECOND, "Alpha"), _p("commissioner", SECOND),
                   _p("artist", THIRD), {"role": "owner", "person": {"name": ""}}]
@@ -295,7 +302,7 @@ class TestLinkKeys:
 def client(conn):
     from fastapi.testclient import TestClient
     from dashboard import app
-    return TestClient(app)
+    return TestClient(app, client=("127.0.0.1", 50000))    # PEOPLEOPEN: People is local-only on an open instance
 
 
 class TestApi:

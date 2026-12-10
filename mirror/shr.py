@@ -166,15 +166,27 @@ def _export_personas(conn):
     } for r in _rows(conn, "SELECT * FROM personas ORDER BY sort_order, persona_id")]
 
 
+def _persona_name(conn, pid):
+    """A persona travels by name: the two installs number them differently."""
+    if not pid:
+        return None
+    prow = conn.execute("SELECT name FROM personas WHERE persona_id = ?", (pid,)).fetchone()
+    return prow["name"] if prow else None
+
+
+def _persona_id(conn, name):
+    """The receiver's own id for a persona name, or None (unknown or not given)."""
+    if not (name or "").strip():
+        return None
+    prow = conn.execute("SELECT persona_id FROM personas WHERE lower(trim(name)) = ?",
+                        (name.strip().lower(),)).fetchone()
+    return prow["persona_id"] if prow else None
+
+
 def _export_accounts(conn):
     out = []
     for r in _rows(conn, "SELECT * FROM accounts ORDER BY platform, sort_order, account_id"):
-        persona = None
-        pid = _get(r, "persona_id")
-        if pid:
-            prow = conn.execute(
-                "SELECT name FROM personas WHERE persona_id = ?", (pid,)).fetchone()
-            persona = prow["name"] if prow else None
+        persona = _persona_name(conn, _get(r, "persona_id"))
         out.append({
             "platform": r["platform"], "handle": (r["handle"] or "").strip(),
             "label": _get(r, "label", ""), "enabled": int(_get(r, "enabled", 1)),
@@ -429,7 +441,8 @@ def _export_submission_tags(conn):
 def _export_artists(conn):
     return [{"artist_key": r["artist_key"], "name": _get(r, "name", ""),
              "aliases": _get(r, "aliases", "[]"), "flags": _get(r, "flags", "[]"),
-             "notes": _get(r, "notes", "")}
+             "notes": _get(r, "notes", ""),
+             "persona": _persona_name(conn, _get(r, "persona_id"))}       # CHARPERSONASYNC: "this one is me"
             for r in _rows(conn, "SELECT * FROM artists ORDER BY artist_key")]
 
 
@@ -443,7 +456,8 @@ def _export_characters(conn):
     return [{"character_key": r["character_key"], "name": _get(r, "name", ""),
              "owner_key": _get(r, "owner_key", ""), "booru_tag": _get(r, "booru_tag", ""),
              "species": _get(r, "species", ""), "notes": _get(r, "notes", ""),
-             "aliases": _get(r, "aliases", "[]")}
+             "aliases": _get(r, "aliases", "[]"),
+             "persona": _persona_name(conn, _get(r, "persona_id"))}       # CHARPERSONASYNC: "this one is mine"
             for r in _rows(conn, "SELECT * FROM characters ORDER BY character_key")]
 
 
@@ -635,11 +649,7 @@ def _apply_accounts(conn, rows, ctx):
                 (platform,)).fetchone()
             target = row["account_id"] if row else None
 
-        persona_id = None
-        if r.get("persona"):
-            prow = conn.execute("SELECT persona_id FROM personas WHERE lower(trim(name)) = ?",
-                                ((r["persona"] or "").strip().lower(),)).fetchone()
-            persona_id = prow["persona_id"] if prow else None
+        persona_id = _persona_id(conn, r.get("persona"))
 
         if target is None:
             cur = conn.execute(
@@ -1104,10 +1114,11 @@ def _apply_artists(conn, rows, ctx):
     n = 0
     for r in rows:
         conn.execute(
-            "INSERT INTO artists (artist_key, name, aliases, flags, notes) "
-            "VALUES (?, ?, ?, ?, ?) "
+            "INSERT INTO artists (artist_key, name, aliases, flags, notes, persona_id) "
+            "VALUES (?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(artist_key) DO UPDATE SET "
             "  name = excluded.name, "
+            "  persona_id = COALESCE(excluded.persona_id, artists.persona_id), "
             "  aliases = CASE WHEN excluded.aliases = '[]' THEN artists.aliases "
             "            ELSE excluded.aliases END, "
             "  flags   = CASE WHEN excluded.flags   = '[]' THEN artists.flags "
@@ -1116,7 +1127,7 @@ def _apply_artists(conn, rows, ctx):
             "            ELSE excluded.notes END, "
             "  updated_at = datetime('now')",
             (r.get("artist_key"), r.get("name") or "", r.get("aliases") or "[]",
-             r.get("flags") or "[]", r.get("notes") or ""))
+             r.get("flags") or "[]", r.get("notes") or "", _persona_id(conn, r.get("persona"))))
         n += 1
     return n
 
@@ -1217,11 +1228,15 @@ def _apply_characters(conn, rows, ctx):
             continue
         conn.execute(
             "INSERT INTO characters (character_key, name, owner_key, booru_tag, "
-            "                        species, notes, aliases) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?) "
+            "                        species, notes, aliases, persona_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(character_key) DO UPDATE SET "
             "  name      = excluded.name, "
-            "  owner_key = CASE WHEN excluded.owner_key = ''  THEN characters.owner_key "
+            # CHARPERSONASYNC: an owner and "mine" are one question (`upsert_character`): either answer clears the other.
+            "  persona_id = CASE WHEN excluded.persona_id IS NOT NULL THEN excluded.persona_id "
+            "              WHEN excluded.owner_key <> '' THEN NULL ELSE characters.persona_id END, "
+            "  owner_key = CASE WHEN excluded.persona_id IS NOT NULL THEN '' "
+            "              WHEN excluded.owner_key = ''  THEN characters.owner_key "
             "              ELSE excluded.owner_key END, "
             "  booru_tag = CASE WHEN excluded.booru_tag = ''  THEN characters.booru_tag "
             "              ELSE excluded.booru_tag END, "
@@ -1234,7 +1249,7 @@ def _apply_characters(conn, rows, ctx):
             "  updated_at = datetime('now')",
             (r.get("character_key"), r.get("name") or "", r.get("owner_key") or "",
              r.get("booru_tag") or "", r.get("species") or "", r.get("notes") or "",
-             r.get("aliases") or "[]"))
+             r.get("aliases") or "[]", _persona_id(conn, r.get("persona"))))
         n += 1
     return n
 

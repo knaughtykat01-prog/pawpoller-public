@@ -351,6 +351,8 @@ class BskyClient:
                 params=params,
             )
             if not data or not isinstance(data, dict):
+                if not all_posts:   # MISSINGEMPTY: a failed first page is not an empty account
+                    raise RuntimeError("BSKY: the first page of posts could not be read")
                 break
 
             feed = data.get("feed", [])
@@ -434,22 +436,21 @@ class BskyClient:
                     post_map = {p.get("uri", ""): p for p in posts}
                     for item in batch:
                         post_data = post_map.get(item["post_uri"])
-                        detail = (self._parse_post(post_data) if post_data
-                                  else self._empty_detail(item["post_uri"]))
+                        if not post_data:
+                            continue        # MISSINGEMPTY: not in the answer, so its stored numbers stay
+                        detail = self._parse_post(post_data)
                         # Repost flag is known only at discovery (feed reason) —
                         # override the parsed type so it shows as a "Repost".
                         if item.get("content_type"):
                             detail["content_type"] = item["content_type"]
                         details.append(detail)
                 else:
-                    # Batch failed — add empty details
-                    for item in batch:
-                        details.append(self._empty_detail(item["post_uri"]))
+                    # MISSINGEMPTY: a failed batch is skipped. Zeros written here read as a drop to 0, and the
+                    # next poll then announced every like as new.
+                    logger.warning("BSKY: batch at offset %d could not be read; its %d posts are skipped", i, len(batch))
 
             except Exception as e:
                 logger.warning("BSKY: Failed to fetch batch at offset %d: %s", i, e)
-                for item in batch:
-                    details.append(self._empty_detail(item["post_uri"]))
 
         return details
 

@@ -134,6 +134,8 @@ class WPClient:
                     params={"offset": str(offset), "limit": str(limit), "fields": "stories(id,title)"},
                 )
 
+            if data is None and not all_stories:   # MISSINGEMPTY: a failed first page is not an empty account
+                raise RuntimeError("WP: the first page of stories could not be read")
             if not data:
                 break
 
@@ -175,14 +177,9 @@ class WPClient:
             data = await self._get_json(f"{_API_BASE}/v4/stories/{story_id}")
 
         if not data:
-            return {
-                "story_id": story_id, "title": "", "username": self.target_user,
-                "reads": 0, "votes": 0, "comments_count": 0, "num_lists": 0,
-                "keywords": [], "link": f"{_WEB_BASE}/story/{story_id}",
-                "description": "", "category": "", "rating": "",
-                "word_count": 0, "num_parts": 0, "completed": False,
-                "posted_at": "",
-            }
+            # MISSINGEMPTY: raise so the batch skips it. A zero-filled story read as a drop to 0, and the next poll
+            # announced every vote as new.
+            raise RuntimeError(f"WP: story {story_id} could not be read")
 
         detail = {
             "story_id": int(data.get("id", story_id)),

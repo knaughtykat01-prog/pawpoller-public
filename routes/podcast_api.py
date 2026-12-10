@@ -422,7 +422,7 @@ def _fitted(source: str | None, cache_name: str, side: int) -> Path | None:
             return out
     except OSError:
         pass
-    tmp = poster_fit.square(source, side)
+    tmp = poster_fit.square(source, side, tmp_dir=str(out.parent))     # beside it: os.replace can't cross drives
     if not tmp:
         return None
     os.replace(tmp, out)

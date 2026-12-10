@@ -1,8 +1,8 @@
 """Spec 087 in a real browser: "Needs rating" on a piece's page, and Patreon rows in the found list.
 
-The details form shows General selected for a piece with no rating and sends it on every save, so a marked piece
-must have no rating box at all: its save sends no rating, and only "Rate this piece" rates it. Text from Patreon
-(a post's title, a tier's name) is drawn as text.
+A marked piece has no rating box at all: its save sends no rating, and only "Rate this piece" rates it. An unmarked
+piece with no rating shows "Not rated" and its save keeps it so (SEC087 (1): it showed General and saved that).
+Text from Patreon (a post's title, a tier's name) is drawn as text.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ PIECE = """async (marked) => {
     document.body.appendChild(host);
     const sent = Masterpieces._readCanonical();
     const out = { hasRatingBox: !!host.querySelector('#mp-e-rating'), rateButtons: [...host.querySelectorAll('[data-mp-rate]')].map(b => b.dataset.mpRate),
-                  sendsRating: 'rating' in sent, tags: sent.tags, text: host.innerText, boldFromNote: host.querySelectorAll('p b').length };
+                  sendsRating: 'rating' in sent, sentRating: sent.rating, tags: sent.tags, text: host.innerText, boldFromNote: host.querySelectorAll('p b').length };
     // "Rate this piece" calls the rate route and nothing else.
     const calls = [];
     API.rateMasterpieces = async (names, rating) => { calls.push([names, rating]); return { rated: names, failed: [] }; };
@@ -63,6 +63,8 @@ def test_a_marked_piece_has_no_rating_box_and_its_save_sends_no_rating(browser, 
         assert marked["calls"] == [[["Sample_Piece"], "adult"]], "Rate this piece calls the rate route only"
         plain = tab.page.evaluate(PIECE, False)
         assert plain["hasRatingBox"] and plain["sendsRating"] and plain["rateButtons"] == []
+        assert plain["sentRating"] == "", "SEC087 (1): an unrated piece's save keeps it unrated, not General"
+        assert "Not rated (counts as adult)" in plain["text"]
         assert "Needs rating" not in plain["text"] and "paid post" not in plain["text"]
     finally:
         tab.close()

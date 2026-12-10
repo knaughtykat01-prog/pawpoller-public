@@ -2,6 +2,29 @@
 
 Generated from the release notes: each version's plain-language summary.
 
+## [4.93.4] - 2026-12-10 - Fixes
+
+> - A piece with no rating now counts as Adult, even if your usual rating in Settings is General. A General-only site won't take it until you rate it.
+> - The details form shows "Not rated" for a piece with no rating, and saving keeps it unrated.
+> - A piece imported with no rating from its site is marked "Needs rating".
+> - On a copy with no password, People, tag contacts and Characters can't be seen or changed from another computer.
+> - On e621, an owner's name before their character's name is no longer a broken link.
+> - "This one is mine" on a character or a person now stays after a paired desktop and server sync.
+> - A chapter with no words isn't posted. The other chapters still go.
+> - A new story no longer starts with sample text that could end up in a post.
+> - A first post to SoFurry or AO3 that went up without every chapter now says so, and names the missing chapters.
+> - A retried journal that fails again shows the time of the retry.
+> - A FurAffinity account added again under the same name can take back its old pieces. They are listed first, and nothing moves until you say so.
+> - "Make the files again" now makes Styled HTML and the PDF on every install, and saving a story's colours works.
+> - A story made with New story can be posted one chapter at a time.
+> - Podcast cover pictures now work when PawPoller keeps its data on a different drive from the temporary folder.
+> - A failed check on Bluesky, Wattpad, Itaku or Threads no longer resets your numbers to 0.
+> - No more false "new likes" alerts after a Bluesky, Wattpad, Itaku or Threads check fails.
+> - Instagram views and reach no longer drop to 0 when a check can't read them.
+> - Inkbunny and FurAffinity comments and faves that failed to load are fetched again on the next check.
+> - Facebook no longer marks your posts as deleted when it sends back a broken answer.
+> - When a site's gallery can't be read, the check now shows as failed, not as "nothing found".
+
 ## [4.93.3] - 2026-12-08 - Inkbunny rating fix and small fixes
 
 > - Adult posts to Inkbunny are no longer marked "Strong Violence".
@@ -222,15 +245,3 @@ Generated from the release notes: each version's plain-language summary.
 > - If a Toyhouse sign-in is refused, PawPoller now says why instead of "Sign-in cancelled" or a generic error.
 > - A sign-in your server refuses is no longer reported as "server unreachable" and retried.
 > - An AO3 or SquidgeWorld update that can't read the work's rating is no longer retried over and over.
-
-## [4.88.5] - 2026-11-02 - SquidgeWorld outages, AO3 ratings, and small safety fixes
-
-> - When SquidgeWorld is down, PawPoller now says the site isn't responding instead of asking you to check your password.
-> - A SquidgeWorld sign-in with the wrong password no longer shows as signed in.
-> - The same for AO3: while AO3 is down, PawPoller says it isn't responding instead of asking you to check your password.
-> - Links in the Inbox can no longer run code when clicked.
-> - Signing in to Toyhouse through the browser only saves the sign-in if it belongs to the username you typed.
-> - Inkbunny no longer writes any part of your sign-in session to the log.
-> - AO3 and SquidgeWorld now post stories at the right rating: Teen and Not Rated stories no longer go up as General.
-> - Updating a story on AO3 or SquidgeWorld never lowers the rating of the live work.
-> - A post that went up without the site sending back a link is no longer retried, so it can't be posted twice.

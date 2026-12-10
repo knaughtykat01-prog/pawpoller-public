@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import config
-from posting.story_reader import get_archive_path
+from posting.story_reader import chapter_stem, chapters_in, get_archive_path
 
 logger = logging.getLogger(__name__)
 
@@ -344,10 +344,8 @@ def render_story_share_html(story_name: str) -> str | None:
             theme = parse_chapter_styling(styling_path.read_text(encoding="utf-8"))
         except Exception:
             theme = {}
-    template = ""
-    template_path = archive / "Reference_Guides" / "Styling" / "HTML_CSS" / "STYLING_REFERENCE.md"
-    if template_path.is_file():
-        template = template_path.read_text(encoding="utf-8")
+    from editor import styling_template
+    template = styling_template.template(archive)
     if theme and template:
         try:
             result = convert_to_styled_html_external_css(
@@ -496,66 +494,12 @@ async def create_story(req: CreateStoryRequest):
     for d in dirs:
         d.mkdir(parents=True, exist_ok=True)
 
-    # Generate template MASTER.md
-    chapter_blocks = ""
-    if chapters > 1:
-        for i in range(2, chapters + 1):
-            chapter_blocks += f"""
----
-
-# Chapter {i}: Untitled
-
-Continue your story here...
-"""
-
-    master_content = f"""<!-- @title -->
-# {title}
-
-<!-- @subtitle -->
-*A story subtitle goes here*
-
-<!-- @byline -->
-by {author or 'Author Name'}
-
-<!-- @warning -->
-Content warnings go here.
-
-<!-- @disclaimer -->
-This is a work of fiction. All characters are fictional.
-
-<!-- @body -->
-
-Your story begins here. Everything above the @body anchor is front
-matter — it appears in styled formats but not in plain BBCode.
-
-## Using Section Breaks
-
-Use `---` on its own line to create a section break (renders as * * *).
-
----
-
-## Text Messages
-
-<!-- @text-sent -->
-This appears as an outgoing text message bubble.
-<!-- @text-end -->
-
-<!-- @text-received -->
-This appears as an incoming text message bubble.
-<!-- @text-end -->
-
-## Phone Screens
-
-<!-- @phone -->
-Content inside a phone screen frame.
-<!-- @phone-end -->
-
-## Chapter Breaks
-
-Use `---` followed by `# Chapter N: Title` to start a new chapter.
-{chapter_blocks}
-<!-- @story-end -->
-"""
+    # Generate template MASTER.md. NEWSTORYWORDS: no placeholder words (a subtitle, warnings, a "by Author Name"
+    # byline and a page of how-to text went out in posts). A title, a byline only when there is an author, and the
+    # chapter headings. A chapter with no words isn't posted (EMPTYCHAPTER).
+    byline = f"<!-- @byline -->\nby {author}\n\n" if author else ""
+    heads = "".join(f"# Chapter {i}: Untitled\n\n" for i in range(1, chapters + 1)) if chapters > 1 else ""
+    master_content = f"<!-- @title -->\n# {title}\n\n{byline}<!-- @body -->\n\n{heads}<!-- @story-end -->\n"
 
     # If user uploaded a file, use its content instead of the template
     if req.file_content:
@@ -567,15 +511,14 @@ Use `---` followed by `# Chapter N: Title` to start a new chapter.
             imported = _convert_bbcode_to_md(imported)
         elif fmt == "rtf":
             imported = _strip_rtf(imported)
-        # md and txt are used as-is
+        # md and txt are used as-is. LF line ends, as for a new story's file (MDEOL): a lone CR (an old Mac file)
+        # made the chapter split read the whole text as one heading.
+        imported = imported.replace("\r\n", "\n").replace("\r", "\n")
 
         master_content = f"""<!-- @title -->
 # {title}
 
-<!-- @byline -->
-by {author or 'Author Name'}
-
-<!-- @body -->
+{byline}<!-- @body -->
 
 {imported}
 
@@ -601,6 +544,9 @@ by {author or 'Author Name'}
         "chapters": chapters,
         "tags": {"default": list(genre_tmpl.get("tags", []))},
         "chapter_info": [],
+        # NEWSTORYCHAPTERS: read as 0 chapters, none could be posted. Marked, the list is read from MASTER.md until
+        # its details fill it. Not for a one-piece story: headings added after a whole post would split it on AO3.
+        **({"chapters_from_master": True} if len(chapters_in(master_content)) > 1 else {}),   # as the posters count
         # Every format the regenerate endpoint can produce — flagging them
         # all up front means freshly-created stories show every format in
         # the editor's Downloads dropdown after the first regen, instead
@@ -622,7 +568,8 @@ by {author or 'Author Name'}
     )
 
     # Copy CHAPTER_STYLING.md from Reference_Guides if available
-    styling_src = archive / "Reference_Guides" / "Styling" / "HTML_CSS" / "STYLING_REFERENCE.md"
+    from editor import styling_template
+    styling_src = styling_template.path(archive)
     styling_dest = story_dir / "CHAPTER_STYLING.md"
     if styling_src.is_file():
         try:
@@ -766,12 +713,8 @@ async def preview(story_name: str, req: PreviewRequest):
             if styling_path.is_file():
                 theme = parse_chapter_styling(styling_path.read_text(encoding="utf-8"))
 
-        template = ""
-        template_path = archive / "Reference_Guides" / "Styling" / "HTML_CSS" / "STYLING_REFERENCE.md"
-        if template_path.is_file():
-            template = template_path.read_text(encoding="utf-8")
-        if not template:
-            return {"html": "(Styled HTML requires STYLING_REFERENCE.md template — not found)", "format": "styled_html", "stats": {}, "warnings": ["Template not found"]}
+        from editor import styling_template
+        template = styling_template.template(archive)
         if not theme:
             return {"html": "(Styled HTML requires CHAPTER_STYLING.md theme — not found or empty)", "format": "styled_html", "stats": {}, "warnings": ["Theme not found"]}
         try:
@@ -877,10 +820,7 @@ async def regenerate(story_name: str, req: RegenerateRequest):
                 sqw_dir.mkdir(exist_ok=True)
                 for ch_result in sqw_chapters:
                     ch_idx = ch_result.stats["chapter_index"]
-                    ch_title = ch_result.stats["chapter_title"]
-                    ch_title_safe = re.sub(r"^(Chapter|Part|Prelude|Epilogue)\s*\d*:?\s*", "", ch_title).strip()
-                    ch_title_safe = re.sub(r"[^\w\s()-]", "", ch_title_safe).replace(" ", "_")
-                    ch_filename = f"Chapter_{ch_idx + 1}_{ch_title_safe}.html"
+                    ch_filename = f"{chapter_stem(ch_idx + 1, ch_result.stats['chapter_title'])}.html"
                     (sqw_dir / ch_filename).write_text(ch_result.output, encoding="utf-8")
                 results.append(f"SquidgeWorld: {len(sqw_chapters)} chapters generated")
         except Exception as e:
@@ -894,12 +834,12 @@ async def regenerate(story_name: str, req: RegenerateRequest):
                 parse_chapter_styling,
             )
             archive = get_archive_path()
-            template_path = archive / "Reference_Guides" / "Styling" / "HTML_CSS" / "STYLING_REFERENCE.md"
+            from editor import styling_template
             styling_path = story_dir / "CHAPTER_STYLING.md"
 
-            if template_path.is_file() and styling_path.is_file():
+            if styling_path.is_file():
                 theme = parse_chapter_styling(styling_path.read_text(encoding="utf-8"))
-                template = template_path.read_text(encoding="utf-8")
+                template = styling_template.template(archive)   # STYLEDTEMPLATE: never missing now
 
                 # CSS
                 css = generate_styled_css(theme, template)
@@ -1025,9 +965,7 @@ async def regenerate(story_name: str, req: RegenerateRequest):
 
             for ch in chapters[1:]:  # Skip the title "chapter" (index 0)
                 ch_idx = ch["index"]
-                ch_title = re.sub(r"^(Chapter|Part|Prelude|Epilogue)\s*\d*:?\s*", "", ch["title"]).strip()
-                ch_title_safe = re.sub(r"[^\w\s()-]", "", ch_title).replace(" ", "_")
-                ch_filename = f"Chapter_{ch_idx}_{ch_title_safe}"
+                ch_filename = chapter_stem(ch_idx, ch["title"])        # the reader names marked chapters the same way
                 ch_content = "\n".join(lines[ch["line_start"]:ch["line_end"] + 1])
 
                 # Chapter markdown
@@ -2789,11 +2727,8 @@ async def save_theme(story_name: str, req: ThemeSaveRequest):
     story_dir = _resolve_story_dir(story_name)
     archive = get_archive_path()
 
-    template_path = archive / "Reference_Guides" / "Styling" / "HTML_CSS" / "STYLING_REFERENCE.md"
-    if not template_path.is_file():
-        logger.error("Theme save: template not found at %s (archive=%s)", template_path, archive)
-        raise HTTPException(status_code=500, detail=f"STYLING_REFERENCE.md not found (archive={archive})")
-    template = template_path.read_text(encoding="utf-8")
+    from editor import styling_template
+    template = styling_template.template(archive)
 
     # Generate CSS from the new theme variables
     try:
@@ -2883,11 +2818,8 @@ async def get_css(story_name: str):
         return {"css": "", "source": "none", "error": "No CHAPTER_STYLING.md found"}
 
     theme = parse_chapter_styling(styling_path.read_text(encoding="utf-8"))
-    template_path = archive / "Reference_Guides" / "Styling" / "HTML_CSS" / "STYLING_REFERENCE.md"
-    if not template_path.is_file():
-        return {"css": "", "source": "none", "error": "No STYLING_REFERENCE.md template"}
-
-    css = generate_styled_css(theme, template_path.read_text(encoding="utf-8"))
+    from editor import styling_template
+    css = generate_styled_css(theme, styling_template.template(archive))
     return {"css": css, "source": "generated"}
 
 

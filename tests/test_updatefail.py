@@ -468,3 +468,22 @@ def test_sf_content_ids_stay_a_list_of_strings(monkeypatch):
 
     monkeypatch.setattr(SoFurryClient, "get_submission", read)
     assert asyncio.run(client.get_content_ids("1")) == ["7", "8"]
+
+
+@pytest.mark.parametrize("missing,go_live_failed,gap", [
+    ((3,), [], "chapter 3 didn't go up"),
+    ((), [("102", "HTTP 500")], "1 chapter is still a draft there"),
+])
+def test_ao3_first_post_missing_part_is_failed_partly_posted(story, poster_for, monkeypatch, missing, go_live_failed, gap):
+    """SEC489 (2): a skipped chapter or one left a draft was only logged, and the first post said it worked."""
+    client = Stand()
+    client.go_live_failed = go_live_failed
+
+    async def create_work(**k):
+        return {"work_id": "777", "url": "https://archiveofourown.org/works/777"}
+    client.create_work = create_work
+    monkeypatch.setattr(asyncio, "sleep", _none)
+    r = asyncio.run(poster_for("ao3", client, missing=missing).post(_package("ao3", draft=False)))
+    assert not r.success and r.unconfirmed, "failed, and never retried: a retry would post a second copy"
+    assert (r.external_id, r.external_url) == ("777", "https://archiveofourown.org/works/777")
+    assert r.error == f"Failed, partly posted: AO3 has the work, but {gap}. Its link is kept, so check it on AO3."

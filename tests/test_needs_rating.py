@@ -96,15 +96,18 @@ def test_rated_variant_does_not_hide_the_mark(lib):
         assert _refusal(poster, pkg) == NEEDS_RATING, code
 
 
-def test_unmarked_piece_unchanged(lib):
-    """A piece with no rating and no mark still goes out under the default from Settings, as before."""
+def test_unmarked_unrated_piece_counts_as_adult(lib):
+    """SEC084 (10 Dec): a piece with no rating and no mark goes out as adult, though the default in Settings is
+    General here. A General-only site refuses it; an adult site takes it."""
     name = _piece(marked=False)
     art = artwork_reader.load_artwork(name)
     assert not art.needs_rating
-    pkg = artwork_reader.build_artwork_package(art, "fa")
-    assert pkg.needs_rating is False and pkg.rating == "general"
     from posting.manager import _get_poster
-    assert _get_poster("fa").refusal(pkg) != NEEDS_RATING
+    pkg = artwork_reader.build_artwork_package(art, "fa")
+    assert pkg.needs_rating is False and pkg.rating == "adult"
+    assert _get_poster("fa").refusal(pkg) is None
+    ig = artwork_reader.build_artwork_package(art, "ig")
+    assert ig.rating == "adult" and "doesn't take adult work" in (_get_poster("ig").refusal(ig) or "")
 
 
 def test_batch_plan_refuses(lib):

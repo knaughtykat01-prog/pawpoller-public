@@ -740,3 +740,29 @@ def test_pushing_telegram_posts_twice_changes_nothing(desktop, server):
     _push(desktop, server)
 
     assert server.execute("SELECT COUNT(*) FROM tg_submissions").fetchone()[0] == 1
+
+
+def test_mine_on_a_character_and_a_person_travels_by_persona_name(desktop, server):
+    """CHARPERSONASYNC: the persona went in no export list, so a pull lost "this one is mine"."""
+    for conn, names in ((desktop, ("Kit", "Rook")), (server, ("Rook", "Kit"))):       # different ids on each side
+        for n in names:
+            conn.execute("INSERT INTO personas (name) VALUES (?)", (n,))
+    kit = desktop.execute("SELECT persona_id FROM personas WHERE name = 'Kit'").fetchone()[0]
+    desktop.execute("INSERT INTO characters (character_key, name, persona_id) VALUES ('sample', 'Sample', ?)", (kit,))
+    desktop.execute("INSERT INTO artists (artist_key, name, persona_id) VALUES ('inkwolf', 'Inkwolf', ?)", (kit,))
+    server.execute("INSERT INTO characters (character_key, name, owner_key) VALUES ('sample', 'Sample', 'secondfur')")
+    desktop.commit()
+    server.commit()
+    _push(desktop, server)
+    kit_there = server.execute("SELECT persona_id FROM personas WHERE name = 'Kit'").fetchone()[0]
+    ch = server.execute("SELECT persona_id, owner_key FROM characters WHERE character_key = 'sample'").fetchone()
+    assert (ch["persona_id"], ch["owner_key"]) == (kit_there, ""), "mine clears the other side's owner"
+    assert server.execute("SELECT persona_id FROM artists WHERE artist_key = 'inkwolf'").fetchone()[0] == kit_there
+    # an owner from the other side clears "mine"; no persona sent keeps the receiver's
+    desktop.execute("UPDATE characters SET persona_id = NULL, owner_key = 'thirdfur'")
+    desktop.execute("UPDATE artists SET persona_id = NULL")
+    desktop.commit()
+    _push(desktop, server)
+    ch = server.execute("SELECT persona_id, owner_key FROM characters WHERE character_key = 'sample'").fetchone()
+    assert (ch["persona_id"], ch["owner_key"]) == (None, "thirdfur")
+    assert server.execute("SELECT persona_id FROM artists WHERE artist_key = 'inkwolf'").fetchone()[0] == kit_there

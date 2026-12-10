@@ -772,12 +772,8 @@ def build_artwork_package(
             if add:
                 tags = add + list(tags)
 
-    settings = config.get_settings()
-    rating = (rating_override
-              or (variant.get("rating") if variant else "")
-              or artwork.rating
-              or settings.get("artwork_default_rating",
-                              settings.get("posting_default_rating", "adult")))
+    # SEC084 (the operator, 10 Dec): no rating counts as adult whatever the default in Settings says, as story packages do.
+    rating = rating_override or (variant.get("rating") if variant else "") or artwork.rating or "adult"
 
     image_path = artwork.image_path
     # `if variant:` — deliberately NOT `if variant and variant.get("image")`. The rating
@@ -808,8 +804,7 @@ def build_artwork_package(
     # primary's rating. A lower-rated render (a variant, or an override) goes without one rather than carry
     # the adult picture's thumbnail onto a site that shows thumbnails. A site that needs one then refuses.
     from posting.platforms.base import rating_rank
-    primary_rating = artwork.rating or settings.get("artwork_default_rating",
-                                                    settings.get("posting_default_rating", "adult"))
+    primary_rating = artwork.rating or "adult"
     thumbnail = artwork.thumbnail_path if rating_rank(primary_rating) <= rating_rank(rating) else None
 
     site_opts = dict(artwork.categories_by_platform.get(platform, {}))

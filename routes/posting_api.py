@@ -1000,7 +1000,7 @@ def cancel_drip(drip_group: str):
     return {"status": "cancelled", "drip_group": drip_group, "cancelled": n}
 
 
-@posting_router.post("/queue/{queue_id}/reschedule")
+@posting_router.post("/queue/{queue_id:int}/reschedule")      # digits only, as the open-install guard reads it
 def reschedule_queue_item(queue_id: int, body: dict):
     """Move a scheduled item to a new time. Body: {"scheduled_at": ISO8601}.
 

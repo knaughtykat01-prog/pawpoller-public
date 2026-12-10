@@ -14,7 +14,7 @@ def test_tags_take_rule34s_form():
 def test_rating_names_follow_the_ladder():
     from posting.platforms.base import rating_rank
     assert [mp._R34_RATING[rating_rank(r)] for r in ("general", "mature", "adult", "")] == [
-        "safe", "questionable", "explicit", "safe"]
+        "safe", "questionable", "explicit", "explicit"]     # SEC084 (1): no rating counts as adult
 
 
 def test_under_18_is_refused(monkeypatch):

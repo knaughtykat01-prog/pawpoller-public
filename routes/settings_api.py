@@ -9,7 +9,7 @@ import logging
 import re
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import config
 
@@ -768,6 +768,9 @@ async def list_accounts_endpoint(platform: str | None = None):
         for r in rows:
             r["stats"] = adb.account_stats(conn, r["account_id"], r["platform"])
             r["never_post"] = r["account_id"] in never
+            if r["platform"] == "fa":                      # FAREHOME: pieces an earlier account with this name left
+                from database import fa_queries
+                r["fa_rehome"] = len(fa_queries.rehome_pieces(conn, r["account_id"], never))
     finally:
         conn.close()
     return {
@@ -775,6 +778,37 @@ async def list_accounts_endpoint(platform: str | None = None):
         "platform_names": adb.PLATFORM_NAMES,
         "platform_fields": _platform_fields_meta(),
     }
+
+
+@accounts_router.get("/{account_id:int}/fa-rehome")
+async def fa_rehome_list(account_id: int):
+    """FAREHOME: the pieces "Move them here" would move, listed for the operator's OK first."""
+    from database import accounts as adb
+    from database import fa_queries
+    conn = _accounts_conn()
+    try:
+        pieces = fa_queries.rehome_pieces(conn, account_id, adb.never_post_ids())
+    finally:
+        conn.close()
+    return {"pieces": [{k: p[k] for k in ("submission_id", "title", "posted_at")} for p in pieces]}
+
+
+class RehomeBody(BaseModel):
+    ids: list[int] = Field(default_factory=list, max_length=100_000)
+
+
+@accounts_router.post("/{account_id:int}/fa-rehome")
+async def fa_rehome_move(account_id: int, body: RehomeBody):
+    """FAREHOME: move the listed pieces the operator OK'd. Anything no longer listed is left where it is."""
+    from database import accounts as adb
+    from database import fa_queries
+    conn = _accounts_conn()
+    try:
+        moved = fa_queries.rehome(conn, account_id, body.ids, adb.never_post_ids())
+    finally:
+        conn.close()
+    logger.info("FA account #%s: moved %d pieces from a removed account with the same name", account_id, moved)
+    return {"moved": moved}
 
 
 @accounts_router.post("/{account_id}/test-login")

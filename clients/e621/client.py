@@ -263,6 +263,8 @@ class E621Client:
             elif isinstance(data, dict):
                 page_posts = data.get("posts") or []
             else:
+                if before_id is None and not items:   # MISSINGEMPTY: a failed first page is not an empty account
+                    raise RuntimeError("e621: the first page of posts could not be read")
                 break
             if not page_posts:
                 break

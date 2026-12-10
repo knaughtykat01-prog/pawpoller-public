@@ -38,10 +38,24 @@ class PostResult:
     # manager shows it amber on the result row and in the bell, and records the publication as 'draft'.
     needs_attention: str = ""
     # 055: the site said OK but gave back no id and no link, so the upload may or may not exist.
-    # Always with success=False; never retried (a retry could post twice).
+    # Always with success=False; never retried (a retry could post twice). SEC489 (2): also a first post that is up
+    # without every chapter (`partly_posted`), with its id and link kept.
     unconfirmed: bool = False
     # 055: per-site extras for the result row, e.g. "tags_left_out": [{"tag", "rule"}].
     extra: dict = field(default_factory=dict)
+
+
+def partly_posted(site: str, missing: list[int] | None = None, drafts: int = 0) -> str:
+    """SEC489 (2), the operator 9 Dec: the error for a first post that went up without all of it. The result is failed
+    and unconfirmed (never retried: a retry posts a second copy), and keeps the work's link."""
+    if missing:
+        names = (f"chapter {missing[0]}" if len(missing) == 1 else
+                 "chapters " + ", ".join(map(str, missing[:-1])) + f" and {missing[-1]}")
+        gap = f"{names} didn't go up"
+    else:
+        gap = (f"{drafts} chapter{'s are' if drafts != 1 else ' is'} still a draft there" if drafts
+               else "some chapters may still be drafts there")
+    return f"Failed, partly posted: {site} has the work, but {gap}. Its link is kept, so check it on {site}."
 
 
 # STORYRATING / AO3RATING (spec 066 R19): every rating word a story can carry, in three levels. Not Rated and
@@ -105,7 +119,9 @@ PAT_PICK_NEEDED = "Pick who sees this on Patreon first."
 # historically (each poster's _rating_to_* accepts the same set).
 RATING_WORD = ("general", "mature", "adult")
 _RATING_ALIASES = {
-    "general": 0, "safe": 0, "sfw": 0, "g": 0, "s": 0, "e": 0, "everyone": 0, "": 0,
+    # SEC084 (1), the operator 9 Dec: no rating counts as adult (as AO3's `effective_rating` already did), and `e` is
+    # e621's explicit, so neither is an alias for general any more.
+    "general": 0, "safe": 0, "sfw": 0, "g": 0, "s": 0, "everyone": 0,
     "mature": 1, "questionable": 1, "m": 1, "q": 1, "teen": 1, "t": 1,
     "adult": 2, "explicit": 2, "nsfw": 2, "x": 2, "a": 2, "porn": 2,
 }
@@ -362,6 +378,9 @@ class PlatformPoster(ABC):
         allowed = rating_rank(self.max_rating)
         if have <= allowed:
             return None
+        if not str(package.rating or "").strip():               # SEC084 (1): say why, not "rated adult"
+            return (f"{self.platform_name or self.platform_id} takes work up to {RATING_WORD[allowed]}, and this has no "
+                    f"rating yet, so it counts as adult. Rate it first.")
         return (f"{self.platform_name or self.platform_id} doesn't take {RATING_WORD[have]} work — "
                 f"this piece is rated {RATING_WORD[have]}; it takes work up to {RATING_WORD[allowed]}.")
 

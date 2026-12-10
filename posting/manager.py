@@ -787,6 +787,7 @@ async def _post_story(
             chapter_list = [0]  # Full story
     else:
         chapter_list = chapters
+    empties = story_reader.empty_chapters(story)          # EMPTYCHAPTER: read once per story
 
     _act_prev = None
     for platform in _announcers_last(platforms):
@@ -821,6 +822,9 @@ async def _post_story(
 
             # Validate
             refusal = poster.refusal(package) if hasattr(poster, "refusal") else None   # media kind, then rating (4.21.0)
+            # EMPTYCHAPTER: an announcement only links to the post, so it isn't refused for an empty chapter itself.
+            if not refusal and platform not in _ANNOUNCES_LAST:
+                refusal = story_reader.empty_refusal(empties, ch_idx, platform in WORK_ORIENTED)
             errors = [refusal] if refusal else poster.validate(package)
             if errors:
                 result_dict = {
@@ -1574,6 +1578,7 @@ async def _update_story(
         List of result dicts.
     """
     story = story_reader.load_story(story_name)
+    empties = story_reader.empty_chapters(story)          # EMPTYCHAPTER: read once per story
     results: list[dict[str, Any]] = []
 
     conn = get_connection()
@@ -1632,6 +1637,13 @@ async def _update_story(
                 "Platform %s does not support in-place editing — will delete+repost",
                 plat,
             )
+
+        # EMPTYCHAPTER: an update that sends the text again doesn't send a chapter with no words. Details only still go.
+        empty = (None if package.extra.get("skip_content_refresh") or plat in _ANNOUNCES_LAST
+                 else story_reader.empty_refusal(empties, ch_idx, plat in WORK_ORIENTED))
+        if empty:
+            results.append({"platform": plat, "chapter_index": ch_idx, "success": False, "error": empty})
+            continue
 
         if activity.cancelled():
             break

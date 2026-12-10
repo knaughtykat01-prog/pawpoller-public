@@ -132,3 +132,30 @@ def test_the_client_labels_media_content_and_waits_longer(tmp_path):
     clip.write_bytes(b"\x00" * 2048)
     asyncio.run(c.upload_content("s1", str(clip)))
     assert c._api.calls[1]["files"]["file"] == ("clip.mp4", "video/mp4")
+
+
+def test_a_first_post_missing_chapters_is_failed_partly_posted_and_keeps_its_link(poster, tmp_path, monkeypatch):
+    """SEC489 (2): a chapter that didn't go up was only logged, and the post said it worked."""
+    from types import SimpleNamespace as NS
+
+    from posting import story_reader
+    chs = [NS(index=i, title=f"Chapter {i}") for i in (1, 2, 3)]
+    monkeypatch.setattr(story_reader, "load_story", lambda n: NS(name=n, chapters=chs, total_chapters=3))
+    files = {1: tmp_path / "c1.html", 2: tmp_path / "c2.html"}              # chapter 3 has no SoFurry file
+    for f in files.values():
+        f.write_text("<p>Words.</p>", encoding="utf-8")
+    monkeypatch.setattr(poster, "_read_sf_chapter_content", lambda story, i: str(files[i]) if i in files else None)
+
+    async def upload_content(sid, path):
+        if path.endswith("c2.html"):
+            raise RuntimeError("HTTP 500")
+
+    async def no_titles(*a):
+        return None
+    poster._fake.upload_content = upload_content
+    monkeypatch.setattr(poster, "_set_chapter_titles", no_titles)
+    r = asyncio.run(poster.post(_pkg(files[1], "html", "", story_name="Sample_Story", title="Sample Story")))
+    assert not r.success and r.unconfirmed, "failed, and never retried: a retry would post a second copy"
+    assert (r.external_id, r.external_url) == ("naOMVbXe", "https://www.sofurry.com/view/naOMVbXe")
+    assert r.error == ("Failed, partly posted: SoFurry has the work, but chapters 2 and 3 didn't go up. "
+                       "Its link is kept, so check it on SoFurry.")

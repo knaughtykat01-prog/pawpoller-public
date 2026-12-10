@@ -468,6 +468,8 @@ class SquidgeWorldClient:
 
             html = await self._get_page(url)
             if not html:
+                if not all_works:   # MISSINGEMPTY: a failed first page is not an empty account
+                    raise RuntimeError("SqW: the first page of works could not be read")
                 logger.error("SqW: Failed to fetch works page %d", page)
                 break
 

@@ -43,7 +43,7 @@ import re
 
 import config
 from posting import story_reader
-from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage, naming_chapter
+from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage, naming_chapter, partly_posted
 from clients.sf.client import SoFurryClient
 
 logger = logging.getLogger(__name__)
@@ -323,6 +323,7 @@ class SoFurryPoster(PlatformPoster):
 
             # Add remaining chapters (2..N): each upload_content() appends another
             # content item to the submission's content[] array (in order).
+            missing: list[int] = []                  # SEC489 (2): chapters that didn't go up
             if has_chapters and submission_id:
                 remaining = [c for c in story.chapters if c.index > 1]
                 for ch in sorted(remaining, key=lambda c: c.index):
@@ -332,6 +333,7 @@ class SoFurryPoster(PlatformPoster):
                             "SF: Skipping chapter %d for %s (no SoFurry HTML)",
                             ch.index, story.name,
                         )
+                        missing.append(ch.index)
                         continue
                     try:
                         await client.upload_content(submission_id, ch_path)
@@ -344,6 +346,7 @@ class SoFurryPoster(PlatformPoster):
                             "SF: Chapter %d upload failed for %s: %s",
                             ch.index, submission_id, ch_err,
                         )
+                        missing.append(ch.index)
 
             # Set chapter titles on all content items. SF creates them as
             # "Untitled Chapter" by default. Fetch the submission to get
@@ -390,6 +393,9 @@ class SoFurryPoster(PlatformPoster):
                         submission_id, verify_err,
                     )
 
+            if missing:
+                return PostResult(success=False, unconfirmed=True, external_id=submission_id, external_url=url,
+                                  error=partly_posted("SoFurry", missing), duration_seconds=self._elapsed(_t))
             return PostResult(
                 success=True,
                 external_id=submission_id,

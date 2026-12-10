@@ -123,6 +123,8 @@ class Rule34Client:
             q = f"{tags} id:<{cursor}".strip() if cursor else tags
             page = await self._posts(q, pid)
             if page is None:
+                if not out and not seen:   # MISSINGEMPTY: nothing read at all is not an empty account
+                    raise RuntimeError("r34: the first page of posts could not be read")
                 if not out or retried >= 3:
                     break
                 cursor = min(_safe_int(p["id"]) for p in out)   # restart below the lowest id read

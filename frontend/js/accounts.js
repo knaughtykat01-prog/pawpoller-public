@@ -302,6 +302,8 @@ window.Accounts = {
             cb.addEventListener('change', () => this._toggle(cb.dataset.toggle, cb.dataset.enabled === '1')));
         el.querySelectorAll('[data-delete]').forEach(btn =>
             btn.addEventListener('click', () => this._delete(btn.dataset.delete)));
+        el.querySelectorAll('[data-rehome]').forEach(btn =>
+            btn.addEventListener('click', () => this._showRehome(el, btn.dataset.rehome)));
         el.querySelectorAll('[data-never-post]').forEach(cb =>
             cb.addEventListener('change', async () => {
                 try { await API.updateAccount(cb.dataset.neverPost, { never_post: cb.checked }); }
@@ -321,6 +323,29 @@ window.Accounts = {
             btn.addEventListener('click', () => this._viewAccount(btn.dataset.viewAcct, btn.dataset.plat)));
         el.querySelectorAll('.persona-assign').forEach(sel =>
             sel.addEventListener('change', () => this._assignPersona(sel.dataset.account, sel.value)));
+    },
+
+    /* FAREHOME: list the pieces, then move them only when the operator says so. */
+    async _showRehome(el, id) {
+        const box = el.querySelector(`[data-rehome-list="${id}"]`);
+        if (!box) return;
+        let pieces;
+        try { pieces = (await API.faRehomeList(id)).pieces || []; }
+        catch (err) { window.toast && toast.error('Could not list them: ' + err.message); return; }
+        box.hidden = false;
+        if (!pieces.length) { box.textContent = 'Nothing to move now.'; return; }
+        box.innerHTML = `<ul class="acct-rehome-list">${pieces.map(p =>
+            `<li>${this.esc(p.title || '(untitled)')} <span class="muted">${this.esc(String(p.posted_at || '').slice(0, 10))}</span></li>`).join('')}</ul>
+            <button class="btn btn-sm btn-primary" data-rehome-go="${id}">Move ${pieces.length === 1 ? 'it' : `these ${pieces.length}`} to this account</button>
+            <button class="btn btn-sm" data-rehome-cancel="${id}">Leave ${pieces.length === 1 ? 'it' : 'them'}</button>`;
+        box.querySelector('[data-rehome-cancel]').addEventListener('click', () => { box.hidden = true; box.innerHTML = ''; });
+        box.querySelector('[data-rehome-go]').addEventListener('click', async () => {
+            try {
+                const r = await API.faRehome(id, pieces.map(p => p.submission_id));
+                window.toast && toast.success(`Moved ${r.moved} piece${r.moved === 1 ? '' : 's'} to this account.`);
+                this._refresh();
+            } catch (err) { window.toast && toast.error('Could not move them: ' + err.message); }
+        });
     },
 
     _fmt(n) {
@@ -429,6 +454,14 @@ window.Accounts = {
                        title="Forget this Patreon sign-in, its page and its saved choices">Disconnect</button>
                <div class="acct-pat-defaults" data-pat-box="${a.account_id}" hidden></div>`
             : '';
+        // FAREHOME: pieces an earlier FA account with this user name left behind. Listed first, moved only on OK.
+        const n = Number(a.fa_rehome) || 0;
+        const rehome = n
+            ? `<div class="acct-rehome" data-rehome-box="${a.account_id}">
+                 <span>${n} piece${n === 1 ? '' : 's'} from an earlier FurAffinity account with this name ${n === 1 ? 'is' : 'are'} stored apart from this one, so ${n === 1 ? "it isn't" : "they aren't"} counted here.</span>
+                 <button class="btn btn-sm" data-rehome="${a.account_id}">Show ${n === 1 ? 'it' : 'them'}</button>
+                 <div data-rehome-list="${a.account_id}" hidden></div></div>`
+            : '';
         return `<div class="acct-card${a.enabled ? '' : ' disabled'}" style="--pc:${color || 'var(--accent)'}">
             <div class="acct-id">
                 <span class="acct-name">${this.esc(a.label || '(unnamed)')} ${badge}${(this._levels || {})[`acct:${a.account_id}`]
@@ -447,6 +480,7 @@ window.Accounts = {
                 ${track}
                 ${pat}
                 ${del}
+                ${rehome}
             </span>
         </div>`;
     },

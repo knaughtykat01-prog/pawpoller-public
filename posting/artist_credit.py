@@ -487,7 +487,9 @@ def featuring(people: list[dict] | None, platform: str) -> str:
                 chars.append(ch)
         bits = []
         for person, chars in groups.values():
-            link = person_link(person, platform)
+            # E621PEOPLE: e621 reads a link's address up to the next space, so `"Name":url's X` would link to `url's`.
+            # shortcut: the bare name there, until spec 104 T009 gives e621 a link form that can end mid-word.
+            link = person_link({**person, "handles": {}} if chars and platform == "e621" else person, platform)
             bits.append(f"{link}'s {_and(chars)}" if chars else link)
         parts.append("featuring " + _and(bits))
     if by_role["collaborator"]:

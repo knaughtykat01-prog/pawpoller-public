@@ -401,6 +401,8 @@ class ThrClient:
         for _page_safety in range(1000):
             data = await self._get_json(url, params)
             if not data or not isinstance(data, dict):
+                if not all_posts:   # MISSINGEMPTY: a failed first page is not an empty account
+                    raise RuntimeError("THR: the first page of threads could not be read")
                 break
             posts = data.get("data") or []
             for post in posts:
@@ -421,24 +423,26 @@ class ThrClient:
 
     # -- Post Details ---------------------------------------------------------
 
-    async def _get_insights(self, media_id: str) -> dict:
-        """Fetch per-post engagement. Returns {views, likes, replies, reposts, quotes}."""
+    async def _get_insights(self, media_id: str) -> dict | None:
+        """Fetch per-post engagement. Returns {views, likes, replies, reposts, quotes}, or None when the read failed
+        (MISSINGEMPTY: a failed read is not zero engagement)."""
         data = await self._get_json(
             f"{_API_BASE}/{media_id}/insights",
             {"metric": "views,likes,replies,reposts,quotes"},
         )
+        if not data or not isinstance(data, dict):
+            return None
         out = {"views": 0, "likes": 0, "replies": 0, "reposts": 0, "quotes": 0}
-        if data and isinstance(data, dict):
-            for m in data.get("data", []) or []:
-                name = m.get("name")
-                if name not in out:
-                    continue
-                # Newer responses use total_value; older use values[].value.
-                if "total_value" in m:
-                    out[name] = _safe_int((m.get("total_value") or {}).get("value", 0))
-                else:
-                    vals = m.get("values") or []
-                    out[name] = _safe_int(vals[0].get("value", 0)) if vals else 0
+        for m in data.get("data", []) or []:
+            name = m.get("name")
+            if name not in out:
+                continue
+            # Newer responses use total_value; older use values[].value.
+            if "total_value" in m:
+                out[name] = _safe_int((m.get("total_value") or {}).get("value", 0))
+            else:
+                vals = m.get("values") or []
+                out[name] = _safe_int(vals[0].get("value", 0)) if vals else 0
         return out
 
     async def get_post_details_batch(self, items: list[dict]) -> list[dict]:
@@ -450,11 +454,15 @@ class ThrClient:
             if i > 0:
                 await asyncio.sleep(config.THR_REQUEST_DELAY_SECONDS)
             try:
-                insights = await self._get_insights(uri) if uri else {}
+                insights = await self._get_insights(uri) if uri else None
             except Exception as e:
                 logger.warning("THR: insights failed for %s: %s", uri, e)
-                insights = {}
-            details.append(self._parse_post(post, insights))
+                insights = None
+            detail = self._parse_post(post, insights or {})
+            # The post itself is still current; only its numbers aren't. The poller keeps the stored ones (a
+            # repost has no insights at all, so it can't be skipped like a failed read on other sites).
+            detail["stats_unknown"] = insights is None
+            details.append(detail)
         return details
 
     # -- Parsing Helpers ------------------------------------------------------

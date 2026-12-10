@@ -54,6 +54,18 @@ def test_remote_publish_is_refused_on_an_open_instance(open_app, method, path):
     assert r.status_code == 403 and "dashboard password" in r.text
 
 
+@pytest.mark.parametrize("method,path", [("get", "/api/artists"), ("post", "/api/artists"), ("get", "/api/artists/3"),
+                                         ("get", "/api/posts/contacts"), ("post", "/api/posts/contacts"),
+                                         ("get", "/api/characters"), ("post", "/api/characters"),
+                                         ("get", "/api/characters/Sample")])
+def test_people_and_characters_are_refused_to_a_stranger(open_app, method, path):
+    """PEOPLEOPEN, CHARROUTESOPEN: names, handles and contact links, read or changed."""
+    r = getattr(TestClient(open_app.app, raise_server_exceptions=False), method)(
+        path, **({} if method == "get" else {"json": {}}))
+    assert r.status_code == 403 and "dashboard password" in r.text
+    assert TestClient(open_app.app, raise_server_exceptions=False).get("/api/posts").status_code != 403
+
+
 @pytest.mark.parametrize("path", ["/api/posting/queue", "/api/artwork/scheduled?name=x", "/api/posting/settings"])
 def test_reading_stays_open(open_app, path):
     # spec 087: "Rate this piece" is locked by method and exact path; reading the Library is not.
@@ -163,3 +175,12 @@ def test_every_delete_route_is_refused_remote(open_app):
     for path in deletes:
         r = remote.delete(re.sub(r"\{[^}]+\}", "x1", path))
         assert r.status_code == 403 and "dashboard password" in r.text, path
+
+
+@pytest.mark.parametrize("path", ["/api/posting/queue/7.0/reschedule", "/api/posting/queue/+7/reschedule",
+                                  "/api/posting/queue/0_7/reschedule", "/api/accounts/+7/fa-rehome",
+                                  "/api/accounts/7.0/fa-rehome", "/api/accounts/0_7/fa-rehome"])
+def test_another_way_to_write_an_id_never_reaches_reschedule(open_app, path):
+    """The publish guard matches digits only, so the route takes digits only (alpha's v5dec security review)."""
+    r = TestClient(open_app.app, raise_server_exceptions=False).post(path, json={})
+    assert r.status_code in (403, 404, 405), (path, r.status_code)

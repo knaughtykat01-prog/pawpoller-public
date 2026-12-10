@@ -112,6 +112,9 @@ _fa_poll_lock = threading.Lock()
 # poll). Tracks which accounts have completed a cycle. A single lock still
 # serialises all FA polls — accounts on one platform poll sequentially.
 _fa_first_poll_done: set[int] = set()
+# MISSINGEMPTY: submissions whose comment fetch failed. The snapshot has already moved past the count rise that gates
+# the fetch. shortcut: lost on restart, then the fetch waits for the next rise; persist it if that bites.
+_fa_refetch: set[int] = set()
 
 # ── Watcher spam filter ──────────────────────────────────────
 # FA attracts waves of bot/spam watchers with obvious patterns.
@@ -483,7 +486,7 @@ async def run_fa_poll_cycle(account_id: int | None = None, force_full: bool = Fa
                 # when count has changed or on force_full.
                 # Comment scraping uses FAExport; skip it in direct mode (the
                 # snapshot already captured comments_count from the page).
-                should_fetch_comments = (not use_direct) and force_full and comments > 0
+                should_fetch_comments = (not use_direct) and (force_full or sub_id in _fa_refetch) and comments > 0
                 if not should_fetch_comments and not use_direct:
                     if (prev_comments is not None and comments > prev_comments) or \
                        (prev_comments is None and comments > 0):
@@ -499,6 +502,7 @@ async def run_fa_poll_cycle(account_id: int | None = None, force_full: bool = Fa
                         existing_cids = {r["comment_id"] for r in fa_queries.get_fa_comments(conn, sub_id)}
                         fa_queries.upsert_fa_comments_batch(conn, account_id, scraped, my_handles)
                         conn.commit()
+                        _fa_refetch.discard(sub_id)
                         # Count and announce only comments that are NOT ours
                         # (2.192.0). The batch insert's total_changes cannot tell
                         # our rows apart, so the tally is derived here from the
@@ -515,7 +519,8 @@ async def run_fa_poll_cycle(account_id: int | None = None, force_full: bool = Fa
                                 "title": detail.get("title", ""),
                             })
                     except Exception as ce:
-                        # Comment fetch failure is non-fatal.
+                        # Comment fetch failure is non-fatal. The next poll tries again.
+                        _fa_refetch.add(sub_id)
                         logger.warning("Failed to fetch FA comments for %d: %s", sub_id, ce, exc_info=True)
 
             except Exception as e:

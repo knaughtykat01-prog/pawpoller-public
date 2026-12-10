@@ -775,6 +775,8 @@ class DAClient:
             url = f"{_BASE}/{self.target_user}/gallery?offset={page * 24}"
             html = await self._get_page(url)
             if not html:
+                if not all_deviations:   # MISSINGEMPTY: a failed first page is not an empty gallery
+                    raise RuntimeError("DA: the first gallery page could not be read")
                 break
 
             # Find deviation links in gallery HTML

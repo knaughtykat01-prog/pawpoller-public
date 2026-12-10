@@ -307,6 +307,7 @@ def import_artwork(platform: str, submission_id: str) -> dict:
                                             or d.get("created_at") or ""),
                     source={"platform": platform, "submission_id": str(submission_id),
                             "url": external_url, "image_index": i},
+                    marks={"needs_rating": True} if not rating else None,      # SEC087 (3): the site gave none
                 )
                 created.append(name)
             except Exception as e:  # one bad image mustn't abort the set
@@ -466,7 +467,8 @@ def _create_video_piece(client: httpx.Client, v: dict, *, title: str, descriptio
         title=title, image_filename=f"video{video_media.video_ext(data)}", image_bytes=data,
         thumbnail_filename=f"poster{pext}", thumbnail_bytes=poster, description=description,
         rating=rating, tags={"default": tags} if tags else {}, platforms=[platform],
-        original_posted_at=posted_at, source=source, media=_video_media_block(v))
+        original_posted_at=posted_at, source=source, media=_video_media_block(v),
+        marks={"needs_rating": True} if not rating else None)                   # SEC087 (3): the site gave none
 
 
 def _source_row(platform: str, submission_id: str) -> dict | None:

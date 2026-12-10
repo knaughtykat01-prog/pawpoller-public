@@ -336,6 +336,8 @@ class FnClient:
                 for _safety in range(200):        # 200*30 = 6k per char/type ceiling
                     data = await self._get("search", {
                         "character": name, "types[]": t, "sort": "created", "from": frm})
+                    if data is None and not items:   # MISSINGEMPTY: a failed first page is not an empty gallery
+                        raise RuntimeError("FurryNetwork: the first page of submissions could not be read")
                     hits = _search_hits(data)
                     if not hits:
                         break

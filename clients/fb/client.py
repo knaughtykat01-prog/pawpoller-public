@@ -224,8 +224,12 @@ class FbClient:
         if after:
             params["after"] = after
         body = await self._call("GET", f"{_GRAPH}/{self.page_id}/posts", params=params)
+        if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+            # MISSINGEMPTY: a malformed answer is not the end of the list. Read as the end, it flagged every unseen
+            # post as deleted.
+            raise FbError("Facebook's answer had no list of posts, so this check stopped")
         posts = []
-        for p in body.get("data") or []:
+        for p in body["data"]:
             att = ((p.get("attachments") or {}).get("data") or [{}])[0]
             posts.append({"id": str(p.get("id") or ""), "created_time": p.get("created_time") or "",
                           "permalink_url": p.get("permalink_url") or "", "message": p.get("message") or "",

@@ -47,7 +47,7 @@ import config
 from database.db import get_connection
 from database import posting_queries
 from posting import story_reader
-from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage, naming_chapter
+from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage, naming_chapter, partly_posted
 from clients.otw_forms import to_otw_rating
 from clients.ao3.client import AO3Client
 
@@ -696,6 +696,7 @@ class AO3Poster(PlatformPoster):
                     key=lambda c: c.index,
                 )
                 last_idx = remaining[-1].index if remaining else None
+                missing: list[int] = []                  # SEC489 (2): chapters that didn't go up
                 for ch in remaining:
                     if ch.index in already_created_chapter_indices:
                         logger.info(
@@ -709,6 +710,7 @@ class AO3Poster(PlatformPoster):
                             "AO3: Skipping chapter %d for %s (no content found)",
                             ch.index, story.name,
                         )
+                        missing.append(ch.index)
                         continue
                     is_last = (ch.index == last_idx)
                     publish_this_chapter = publish_live and is_last
@@ -746,9 +748,11 @@ class AO3Poster(PlatformPoster):
             # Bug surfaced on a live 5-chapter work: the 2.22.11b success
             # run published ch5 live
             # but chs 2-4 remained drafts. Fixed in 2.22.13.
+            drafts_left = 0                              # SEC489 (2): -1 = the publish step itself failed
             if has_chapters and publish_live:
                 try:
                     publish_summary = await client.publish_all_draft_chapters(work_id)
+                    drafts_left = len(publish_summary["failed"])
                     logger.info(
                         "AO3: post() publish-all-drafts for %s — published=%d, "
                         "already_posted=%d, failed=%d (total %d)",
@@ -765,7 +769,13 @@ class AO3Poster(PlatformPoster):
                         "dashboard Update to retry)",
                         work_id, story.name, pub_err,
                     )
+                    drafts_left = -1
 
+            gaps = missing if has_chapters else []
+            if gaps or drafts_left:
+                return PostResult(success=False, unconfirmed=True, extra={"rating_sent": rating},
+                                  external_id=work_id, external_url=url, duration_seconds=self._elapsed(_t),
+                                  error=partly_posted("AO3", gaps, max(drafts_left, 0)))
             return PostResult(
                 success=True,
                 extra={"rating_sent": rating},

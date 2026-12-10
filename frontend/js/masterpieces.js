@@ -1079,7 +1079,9 @@ window.Masterpieces = {
     /* ── Column 1 — the record (§5.3) ───────────────────────────────────── */
     _canonicalHtml(name, m) {
         const curRating = (m.rating || '').toLowerCase();
-        const ratingOpts = ['general', 'mature', 'adult'].map(r =>
+        // SEC087 (1): a piece with no rating shows that, so its first save doesn't write General
+        const ratingOpts = (['general', 'mature', 'adult'].includes(curRating) ? '' : '<option value="" selected>Not rated (counts as adult)</option>')
+            + ['general', 'mature', 'adult'].map(r =>
             `<option value="${r}"${curRating === r ? ' selected' : ''}>${r[0].toUpperCase() + r.slice(1)}</option>`).join('');
         const charsStr = (m.characters || []).join(', ');
         return `
