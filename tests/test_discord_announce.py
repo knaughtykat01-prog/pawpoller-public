@@ -49,6 +49,13 @@ class TestOptions:
         for rating in ("mature", "adult", "explicit"):
             assert discord.resolve_options(None, s, rating)["spoiler"] is True
 
+    def test_unrated_work_is_blurred_too(self):
+        """DISCORDUNRATED (SEC084): no rating counts as adult, so an unrated piece's picture goes out blurred."""
+        s = {"announce_defaults": {"discord": {"spoiler": False}}}
+        for rating in ("", None, "  "):
+            assert discord.resolve_options(None, s, rating)["spoiler"] is True
+        assert discord.resolve_options({"spoiler": False}, s, "")["spoiler"] is False, "the piece can still lift it"
+
     def test_only_the_piece_can_unblur_adult_work(self):
         assert discord.resolve_options({"spoiler": False}, {}, "adult")["spoiler"] is False
 

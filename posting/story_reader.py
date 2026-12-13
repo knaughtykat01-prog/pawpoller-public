@@ -691,7 +691,8 @@ def _load_from_legacy(story_name: str, story_path: Path) -> StoryInfo:
 
 # EMPTYCHAPTER: a line that is not words. Blank, a marker comment, a scene break, or a heading (a sub-heading alone
 # is not words either: alpha's spec 108 FR-SEC-001).
-_NOT_WORDS = re.compile(r"\s*(<!--.*?-->|-{3,}|\*\s*\*\s*\*|#{1,6}(\s.*)?)?\s*")
+# Matched against the stripped line: an outer `\s*` on each side made a long run of spaces quadratic (WORDSREGEX).
+_NOT_WORDS = re.compile(r"<!--.*?-->|-{3,}|\*\s*\*\s*\*|#{1,6}(\s.*)?")
 _CHAPTER_HEAD = re.compile(r"#\s+\S")          # what editor.converter.detect_chapters counts as a chapter
 
 
@@ -713,11 +714,12 @@ def empty_chapters(story: StoryInfo) -> list[int]:
     has: list[bool] = []
     preamble = False
     for line in text.split("\n")[fm.body_start_line + 1:]:
-        if line.strip() == "<!-- @story-end -->":
+        s = line.strip()
+        if s == "<!-- @story-end -->":
             break
-        if _CHAPTER_HEAD.match(line.strip()):
+        if _CHAPTER_HEAD.match(s):
             has.append(False)
-        elif not _NOT_WORDS.fullmatch(line):
+        elif s and not _NOT_WORDS.fullmatch(s):
             if has:
                 has[-1] = True
             else:

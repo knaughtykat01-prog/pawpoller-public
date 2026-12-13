@@ -31,9 +31,20 @@ def _story(tmp_path, body, total=0):
     ("Just prose, no headings.\n", 1, []),
     ("Prose first.\n\n# Chapter 2: B\n\n", 2, []),                                 # which chapter is the prose? can't tell
     ("# Chapter 1: A\n\n# Chapter 2: B\n\n", 3, []),                               # the story says 3 chapters
+    ("# Chapter 1: A\n\n   ---   \n\t<!-- @scene -->  \n  * * *\n", 1, [1]),       # indented markers are not words
 ])
 def test_which_chapters_have_no_words(tmp_path, body, total, empty):
     assert story_reader.empty_chapters(_story(tmp_path, body, total)) == empty
+
+
+def test_a_long_run_of_spaces_is_read_at_once(tmp_path):
+    """WORDSREGEX: the pattern took 0.29 s for 8,000 spaces before a word, growing with the square of the run, and it
+    runs inside a post or an update."""
+    import time
+    body = "# Chapter 1: A\n\n" + " " * 40_000 + "x\n\n# Chapter 2: B\n\n" + " " * 40_000 + "\n"
+    t = time.perf_counter()
+    assert story_reader.empty_chapters(_story(tmp_path, body, 2)) == [2]
+    assert time.perf_counter() - t < 1.0
 
 
 def test_no_anchor_or_no_file_refuses_nothing(tmp_path):
@@ -132,6 +143,19 @@ def test_a_new_story_has_no_placeholder_words(tmp_path):
         assert not any(w in text for w in ("Author Name", "goes here", "Your story begins", "Continue your story"))
     assert "@byline" not in a and "by Inkwolf" in b
     assert "# Chapter 1: Untitled" in a and "# Chapter 2: Untitled" in a
+
+
+def test_new_story_makes_at_most_20_chapters(tmp_path):
+    """NEWSTORYCAP: the count is held to 1..20, so a huge number can't fill the memory."""
+    from fastapi.testclient import TestClient
+
+    from dashboard import app
+    config.save_settings({"posting_story_archive_path": str(tmp_path)})
+    c = TestClient(app, client=("127.0.0.1", 50000))
+    assert c.post("/api/editor/stories/create", json={"name": "Sample_D", "title": "Sample D",
+                                                      "chapters": 10**12}).status_code == 200
+    text = (tmp_path / "Sample_D" / "Markdown" / "MASTER.md").read_text(encoding="utf-8")
+    assert text.count("# Chapter ") == 20
 
 
 @pytest.mark.asyncio

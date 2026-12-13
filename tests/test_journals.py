@@ -255,6 +255,19 @@ def test_an_empty_link_is_left_out_and_said(sites, monkeypatch):
     assert "Left out {site:fa}" in results[-1]["error"]
 
 
+def test_a_piece_with_no_rating_gives_an_adult_journal(sites):
+    """JOURNALRATING (SEC084): a journal with an unrated piece, or one that can't be read, was stored as general."""
+    conn = get_connection()
+    try:
+        for rating in ("", None):
+            pid = journals.store_piece_journal("story", "Sample_Story", {"sites": ["ws"], "title": "t", "text": "b"}, rating)
+            assert posts_queries.get_post(conn, pid)["rating"] == "adult"
+        pid = journals.store_piece_journal("story", "Sample_Story", {"sites": ["ws"], "title": "t", "text": "b"}, "general")
+        assert posts_queries.get_post(conn, pid)["rating"] == "general", "a rated piece keeps its rating"
+    finally:
+        conn.close()
+
+
 def test_unknown_placeholders_are_refused_when_stored():
     with pytest.raises(ValueError, match="doesn't know"):
         journals.store_piece_journal("artwork", "x", {"sites": ["ws"], "title": "t", "text": "{oops}"})

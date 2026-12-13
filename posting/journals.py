@@ -363,7 +363,7 @@ def _unknown(text: str) -> list[str]:
     return [t for t in paired_comment.unknown_tokens(text) if t not in EXTRA_TOKENS]
 
 
-def store_piece_journal(kind: str, name: str, journal, rating: str = "general",
+def store_piece_journal(kind: str, name: str, journal, rating: str = "",
                         account_ids: dict | None = None) -> int | None:
     """The dialog's journal box → a pending journal post linked to the piece. None when there is nothing to post.
     Raises ValueError with a plain reason (no sites, no text, an unknown placeholder)."""
@@ -387,7 +387,8 @@ def store_piece_journal(kind: str, name: str, journal, rating: str = "general",
     now = _now()
     conn = get_connection()
     try:
-        pid = posts_queries.create_post(conn, body=text[:20000], rating=_rating({"rating": rating}), now=now,
+        # JOURNALRATING (SEC084): a piece with no rating, or one that can't be read, counts as adult
+        pid = posts_queries.create_post(conn, body=text[:20000], rating=_rating({"rating": rating or "adult"}), now=now,
                                         kind="journal",
                                         title=title[:200], tags=" ".join(tag_list(journal.get("tags"))),
                                         featured=bool(journal.get("featured")))

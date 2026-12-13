@@ -62,6 +62,18 @@ def test_moving_takes_the_numbers_along_and_only_what_is_listed(setup):
     assert _client().get(f"/api/accounts/{new}/fa-rehome").json()["pieces"][0]["submission_id"] == 72
 
 
+def test_another_live_accounts_numbers_for_the_piece_stay(setup):
+    """REHOMESNAP: snapshots were moved by submission id alone, so a live account's own rows for it moved too."""
+    conn, new = setup
+    other = conn.execute("SELECT account_id FROM accounts WHERE handle = 'thirdfur'").fetchone()[0]
+    conn.execute("INSERT INTO fa_snapshots (submission_id, account_id, polled_at, views) VALUES (71, ?, '2026-03-05', 9)",
+                 (other,))
+    conn.commit()
+    assert _client().post(f"/api/accounts/{new}/fa-rehome", json={"ids": [71]}).json() == {"moved": 1}
+    rows = conn.execute("SELECT polled_at, account_id FROM fa_snapshots WHERE submission_id = 71 ORDER BY polled_at").fetchall()
+    assert [tuple(r) for r in rows] == [("2026-03-04", new), ("2026-03-05", other)]
+
+
 def test_a_never_post_account_is_never_a_source_or_a_target(setup):
     conn, new = setup
     config.save_settings({"never_post_account_ids": [new]})

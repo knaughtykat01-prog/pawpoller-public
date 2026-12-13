@@ -552,7 +552,7 @@ def _store_comments(name: str, platforms, body: dict) -> None:
         try:
             rating = artwork_reader.load_artwork(name).rating
         except Exception:
-            rating = "general"
+            rating = ""                       # unreadable: store_piece_journal counts it as adult
         try:
             journals.store_piece_journal("artwork", name, body["journal"], rating, body.get("account_ids"))
         except ValueError as e:

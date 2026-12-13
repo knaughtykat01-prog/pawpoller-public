@@ -2,6 +2,13 @@
 
 Generated from the release notes: each version's plain-language summary.
 
+## [4.93.5] - 2026-12-11 - Fixes
+
+> - A Discord announcement for a piece with no rating now blurs its picture, as it does for adult work.
+> - A journal posted with a piece that has no rating is now rated Adult, not General.
+> - A very long run of spaces in a story's text no longer slows posting to a crawl.
+> - Taking back a FurAffinity account's old pieces no longer moves numbers that another of your accounts saved for them.
+
 ## [4.93.4] - 2026-12-10 - Fixes
 
 > - A piece with no rating now counts as Adult, even if your usual rating in Settings is General. A General-only site won't take it until you rate it.
@@ -237,11 +244,3 @@ Generated from the release notes: each version's plain-language summary.
 
 > - The Toyhouse character list now shows every character, not just the first 18.
 > - Posting to a Toyhouse character past the first 18 no longer fails with "not your character".
-
-## [4.88.6] - 2026-11-03 - Toyhouse character picker, and small safety fixes
-
-> - The Toyhouse character list in the post form now has a search box and scrolls, with your picked characters on top.
-> - Signing in to Toyhouse through the browser can no longer switch an existing account to a different Toyhouse user.
-> - If a Toyhouse sign-in is refused, PawPoller now says why instead of "Sign-in cancelled" or a generic error.
-> - A sign-in your server refuses is no longer reported as "server unreachable" and retried.
-> - An AO3 or SquidgeWorld update that can't read the work's rating is no longer retried over and over.

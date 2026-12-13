@@ -619,9 +619,9 @@ def _store_story_comments(story_name: str, platforms, chapters, body: dict) -> N
     if body.get("journal"):                   # spec 027: the dialog's journal box, posted after the chapter
         from posting import journals, story_reader
         try:
-            rating = getattr(story_reader.load_story(story_name), "rating", "general") or "general"
+            rating = getattr(story_reader.load_story(story_name), "rating", "") or ""
         except Exception:
-            rating = "general"
+            rating = ""                       # unreadable: store_piece_journal counts it as adult
         try:
             journals.store_piece_journal("story", story_name, body["journal"], rating, body.get("account_ids"))
         except ValueError as e:

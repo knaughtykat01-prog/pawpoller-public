@@ -173,7 +173,9 @@ def rehome(conn: sqlite3.Connection, account_id: int, ids: list[int], never: set
     marks = ",".join("?" * len(ok))
     with conn:
         for table in ("fa_submissions", "fa_snapshots", "fa_comments"):
-            conn.execute(f"UPDATE {table} SET account_id = ? WHERE submission_id IN ({marks})", (account_id, *ok))
+            # REHOMESNAP: only rows of a removed account; another live account's numbers for the same piece stay
+            conn.execute(f"UPDATE {table} SET account_id = ? WHERE submission_id IN ({marks}) "
+                         "AND account_id NOT IN (SELECT account_id FROM accounts)", (account_id, *ok))
     return len(ok)
 
 
