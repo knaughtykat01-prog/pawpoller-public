@@ -707,15 +707,20 @@ async def _publish_thread_parts(parts: list[dict], platform: str,
         try:
             for k, part in enumerate(parts):
                 activity.step(platform, "Thread", f"Part {k + 2} of {len(parts) + 1}")
-                r = await client.create_post(part["body"], reply={
-                    "root": {"uri": root["uri"], "cid": root["cid"]},
-                    "parent": {"uri": prev["uri"], "cid": prev["cid"]},
-                })
+                why = "Bluesky rejected a thread part"
+                try:
+                    r = await client.create_post(part["body"], reply={
+                        "root": {"uri": root["uri"], "cid": root["cid"]},
+                        "parent": {"uri": prev["uri"], "cid": prev["cid"]},
+                    })
+                except Exception as e:      # PARTSENDFAIL: stops the chain as a refusal does; the parts sent stay in `out`
+                    logger.warning("A thread part on %s failed", platform, exc_info=True)
+                    r, why = None, f"Bluesky couldn't take a thread part ({type(e).__name__})"
                 res = {"platform": platform, "account_id": account_id,
                        "success": bool(r and r.get("uri")), "part": part["post_id"],
                        "external_id": (r or {}).get("uri", ""),
                        "external_url": (r or {}).get("url", ""),
-                       "error": "" if r else "Bluesky rejected a thread part"}
+                       "error": "" if r else why}
                 out.append(res)
                 if not res["success"]:
                     break
@@ -732,15 +737,19 @@ async def _publish_thread_parts(parts: list[dict], platform: str,
         try:
             for k, part in enumerate(parts):
                 activity.step(platform, "Thread", f"Part {k + 2} of {len(parts) + 1}")
-                r = await client.create_status(
-                    part["body"], in_reply_to_id=str(prev_id),
-                    idempotency_key=f"pp-{part['post_id']}-mast")
+                try:
+                    r = await client.create_status(
+                        part["body"], in_reply_to_id=str(prev_id),
+                        idempotency_key=f"pp-{part['post_id']}-mast")
+                    why = client.last_error or "Mastodon rejected a thread part"
+                except Exception as e:      # PARTSENDFAIL, as on Bluesky
+                    logger.warning("A thread part on %s failed", platform, exc_info=True)
+                    r, why = None, f"Mastodon couldn't take a thread part ({type(e).__name__})"
                 res = {"platform": platform, "account_id": account_id,
                        "success": bool(r and r.get("id")), "part": part["post_id"],
                        "external_id": str((r or {}).get("id", "")),
                        "external_url": (r or {}).get("url", ""),
-                       "error": "" if r else (client.last_error
-                                              or "Mastodon rejected a thread part")}
+                       "error": "" if r else why}
                 out.append(res)
                 if not res["success"]:
                     break
@@ -879,7 +888,7 @@ async def _publish_post(post_id: int, platforms: list[str],
         ok = bool(res.get("success"))
         activity.line_done(res["platform"], ok, url=res.get("external_url") or "",
                            error=res.get("error") or "" if not ok else "",
-                           step=KEPT_STEP if ok and res.get("metadata_kept") else None)
+                           step=(KEPT_STEP if res.get("metadata_kept") else res.get("_thread_step")) if ok else None)
 
     if is_journal:                      # no thread parts, paired comments or Discord line for a journal
         for res in results:
@@ -900,8 +909,12 @@ async def _publish_post(post_id: int, platforms: list[str],
                 continue
             plat = res["platform"]
             if plat in ("bsky", "mast"):
-                part_results = await _publish_thread_parts(
-                    parts, plat, account_ids.get(plat), settings, res)
+                try:
+                    part_results = await _publish_thread_parts(
+                        parts, plat, account_ids.get(plat), settings, res)
+                except Exception:       # PARTSENDFAIL: the first post is live, so only its thread stopped
+                    logger.warning("Thread parts on %s stopped", plat, exc_info=True)
+                    part_results = []
                 conn = get_connection()
                 try:
                     for pr in part_results:
@@ -922,6 +935,7 @@ async def _publish_post(post_id: int, platforms: list[str],
                 res["thread_parts"] = f"{ok}/{len(parts)} parts posted"
                 if ok < len(parts):
                     res["error"] = (res.get("error") or "") or "some thread parts failed"
+                    res["_thread_step"] = f"Sent, but the thread stopped at part {ok + 2} of {len(parts) + 1}"
             else:
                 res["thread_parts"] = f"first part only ({plat} threads unsupported)"
 

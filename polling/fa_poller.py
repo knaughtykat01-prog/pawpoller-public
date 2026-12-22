@@ -321,12 +321,11 @@ async def run_fa_poll_cycle(account_id: int | None = None, force_full: bool = Fa
     # account in the round lands here, so the skip is recorded once per stand-down, not once per account.
     global _fa_skip_recorded_until
     # FARELAY (4.79.1): with the FA relay switch on, polls go through the Cloudflare relay. The stand-down was earned
-    # on the home address, so it doesn't hold a relayed poll back.
-    # shortcut: a relay that is challenged too retries once a cycle; give it its own stand-down if that persists.
+    # on the home address, so it doesn't hold a relayed poll back. One earned through the relay does (FASTANDDOWN).
     from polling.cf_proxy import proxy_kwargs, proxy_kwargs_fallback
     settings = config.get_settings()
     _relay = proxy_kwargs(settings, "fa") or proxy_kwargs_fallback(settings, "fa")
-    if fa_standdown.remaining() > 0 and not _relay:
+    if fa_standdown.remaining() > 0 and (not _relay or fa_standdown.via_relay()):
         reason = f"FurAffinity's Cloudflare bot check is on, next try around {fa_standdown.next_try_text()}"
         if _fa_skip_recorded_until != fa_standdown.until():
             _fa_skip_recorded_until = fa_standdown.until()
@@ -705,7 +704,7 @@ async def run_fa_poll_cycle(account_id: int | None = None, force_full: bool = Fa
         duration = time.time() - start_time
         if isinstance(e, FAChallenged):
             # Stand down (spec 040): the wait doubles per consecutive bot check; the message names the next try.
-            fa_standdown.note_challenge()
+            fa_standdown.note_challenge(relay=bool(_relay))
             e = FAChallenged(fa_standdown.next_try_text())
         friendly = _humanize_fa_error(e)
         friendly_msg = describe_error(friendly)

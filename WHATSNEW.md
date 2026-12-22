@@ -2,6 +2,13 @@
 
 Generated from the release notes: each version's plain-language summary.
 
+## [4.93.6] - 2026-12-14 - Fixes
+
+> - While FurAffinity's bot check turns PawPoller away, PawPoller now waits before it tries again, also when the FurAffinity relay is on.
+> - During that wait, FurAffinity checks try once a day at most, not once for each account in each round.
+> - Fixed a short post with more parts showing "failed" for Bluesky or Mastodon when the first part was already up.
+> - X no longer lists other people's posts as yours: a post you reposted, or the first post of a thread you answered.
+
 ## [4.93.5] - 2026-12-11 - Fixes
 
 > - A Discord announcement for a piece with no rating now blurs its picture, as it does for adult work.
@@ -239,8 +246,3 @@ Generated from the release notes: each version's plain-language summary.
 > - Links a page opens in a new window now only go to your web browser or email app, never to other programs.
 > - Saving Settings → Publishing no longer disconnects a paired desktop.
 > - A paired desktop's Never post list and server connection now stay on that device instead of syncing across.
-
-## [4.88.7] - 2026-11-04 - Toyhouse finds all your characters
-
-> - The Toyhouse character list now shows every character, not just the first 18.
-> - Posting to a Toyhouse character past the first 18 no longer fails with "not your character".

@@ -245,6 +245,11 @@ def _parse_dump_json(raw: str, target_user: str) -> list[dict]:
         if tid is None:
             continue
         tid = str(tid)
+        # Someone else's post (a repost gallery-dl did not mark, a thread's parent) is not the account's.
+        author = kw.get("author") if isinstance(kw.get("author"), dict) else {}
+        name = str(author.get("name") or "").lstrip("@").lower()
+        if name and name != (target_user or "").lstrip("@").lower():
+            continue
 
         url = el[1] if len(el) >= 3 and isinstance(el[1], str) else ""
 

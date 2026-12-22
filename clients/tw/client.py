@@ -1050,6 +1050,13 @@ class TWClient:
                             continue
                         result = _repost_original(result)
 
+                    # A thread's parent and the like: another author's post is not the account's.
+                    _u = (((result.get("core") or {}).get("user_results") or {}).get("result") or {})
+                    _name = ((_u.get("core") or {}).get("screen_name")
+                             or (_u.get("legacy") or {}).get("screen_name") or "")
+                    if _name and _name.lower() != (self.target_user or "").lstrip("@").lower():
+                        continue
+
                     detail = self._extract_tweet_stats(result)
                     tweet_id = detail.get("tweet_id", "")
                     if tweet_id and tweet_id not in seen_ids:

@@ -82,3 +82,39 @@ def test_bsky_chain_carries_refs(monkeypatch):
                         "parent": {"uri": "at://root", "cid": "cr"}}
     assert calls[1]["parent"] == {"uri": "at://p1", "cid": "c1"}   # chained
     assert calls[1]["root"] == {"uri": "at://root", "cid": "cr"}   # rooted
+
+
+def test_a_part_that_raises_stops_the_chain_and_keeps_the_sent_ones(monkeypatch):
+    """PARTSENDFAIL: an unexpected error is a failed part, not a crash, so the part already sent is recorded."""
+    from posting import post_publisher
+
+    class FakeBsky:
+        n = 0
+        def __init__(self, **kw): pass
+        async def create_post(self, text, **kw):
+            FakeBsky.n += 1
+            if FakeBsky.n == 2:
+                raise ConnectionError("network down")
+            return {"uri": f"at://p{FakeBsky.n}", "cid": "c", "url": "https://x/1"}
+        async def close(self): pass
+
+    class FakeMast:
+        last_error = ""
+        def __init__(self, **kw): pass
+        async def create_status(self, text, **kw):
+            raise ConnectionError("network down")
+        async def close(self): pass
+
+    import clients.bsky.client as bc
+    import clients.mast.client as mc
+    monkeypatch.setattr(bc, "BskyClient", FakeBsky)
+    monkeypatch.setattr(mc, "MastClient", FakeMast)
+    monkeypatch.setattr(post_publisher, "_resolve_creds", lambda plat, aid, st: (1, {}))
+    parts = [{"post_id": 11, "body": "two"}, {"post_id": 12, "body": "three"}, {"post_id": 13, "body": "four"}]
+    out = asyncio.run(post_publisher._publish_thread_parts(
+        parts, "bsky", None, None, {"_refs": {"uri": "at://root", "cid": "cr"}}))
+    assert [(o["part"], o["success"]) for o in out] == [(11, True), (12, False)]
+    assert out[1]["error"] == "Bluesky couldn't take a thread part (ConnectionError)"
+    out = asyncio.run(post_publisher._publish_thread_parts(parts, "mast", None, None, {"external_id": "5"}))
+    assert [(o["part"], o["success"], o["error"]) for o in out] == [
+        (11, False, "Mastodon couldn't take a thread part (ConnectionError)")]

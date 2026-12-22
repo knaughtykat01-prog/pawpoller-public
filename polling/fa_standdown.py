@@ -71,7 +71,12 @@ def _save(state: dict, site: str = "fa") -> None:
         logger.warning("%s stand-down couldn't be saved: %s", site, e)
 
 
-def note_challenge(site: str = "fa") -> float:
+def via_relay(site: str = "fa") -> bool:
+    """True when the bot check that started this stand-down came back through the Cloudflare relay."""
+    return bool(_load(site).get("relay"))
+
+
+def note_challenge(site: str = "fa", relay: bool = False) -> float:
     """Start or lengthen the stand-down; returns the time it ends. Scheduled poller only.
 
     The last wait survives :func:`clear`, so a site that challenges only some pages (the login check passes, a
@@ -84,7 +89,7 @@ def note_challenge(site: str = "fa") -> float:
         last = 0
     wait = min(last * 2, CEILING_SECONDS) if last > 0 else START_SECONDS
     now = time.time()
-    _save({"until": now + wait, "wait": wait, "since": state.get("since") or now}, site)
+    _save({"until": now + wait, "wait": wait, "since": state.get("since") or now, "relay": relay}, site)
     logger.warning("%s stand-down: Cloudflare bot check, no polling for %d min", _SITES[site], wait // 60)
     return now + wait
 

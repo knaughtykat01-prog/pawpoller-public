@@ -88,10 +88,12 @@ def test_timeline_walk_keeps_self_repost_as_the_own_post_and_quote_own_stats():
     quote = {"rest_id": "3", "legacy": {"full_text": "look", "favorite_count": 4,
                                         "quoted_status_id_str": "50", "entities": {}},
              "quoted_status_result": {"result": {"rest_id": "50", "legacy": {"favorite_count": 500}}}}
+    parent = {"rest_id": "77", "legacy": {"full_text": "a thread's first post", "entities": {}},
+              "core": {"user_results": {"result": {"core": {"screen_name": "artist"}}}}}   # not a repost
     entry = lambda i, r: {"entryId": f"tweet-{i}", "content": {"itemContent": {"tweet_results": {"result": r}}}}
     page = {"data": {"user": {"result": {"timeline_v2": {"timeline": {"instructions": [
         {"type": "TimelineAddEntries", "entries": [entry(1, self_rt), entry(2, other_rt),
-                                                   entry(3, quote), entry(4, own)]}]}}}}}}
+                                                   entry(3, quote), entry(4, own), entry(5, parent)]}]}}}}}}
 
     c = TWClient("a", "b", "TestHandle")
     c._user_rest_id = "42"

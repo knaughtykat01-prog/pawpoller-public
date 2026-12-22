@@ -243,6 +243,25 @@ def test_with_the_relay_on_a_poll_goes_through_it_despite_the_stand_down(monkeyp
     assert made["proxy_url"] == "https://relay.example.workers.dev" and made["proxy_key"] == "k"
 
 
+def test_a_bot_check_through_the_relay_holds_the_next_relayed_poll(monkeypatch):
+    """With the relay on and FA challenging it, every account retried every round: 12 requests a day, for days."""
+    from polling import fa_poller
+    _fa_settings()
+    config.save_settings({"cf_worker_url": "https://relay.example.workers.dev", "cf_worker_key": "k",
+                          "fa_use_cf_proxy": True})
+    calls = []
+    _client_answering(monkeypatch, lambda r: httpx.Response(403, text=CHALLENGE_HTML,
+                                                            headers={"cf-mitigated": "challenge"}), calls)
+    with pytest.raises(FAChallenged):
+        asyncio.run(fa_poller.run_fa_poll_cycle())
+    assert fa_standdown.via_relay() and calls
+    n, wait = len(calls), fa_standdown.remaining()
+
+    out = asyncio.run(fa_poller.run_fa_poll_cycle())               # the round's next account
+    assert "bot check" in out["skipped_reason"]
+    assert len(calls) == n and fa_standdown.remaining() <= wait    # no request, and the wait did not double
+
+
 def test_patreon_has_its_own_standdown():
     """Spec 084: Patreon shares the stand-down machinery under its own name and file."""
     assert fa_standdown._SITES["pat"] == "Patreon"

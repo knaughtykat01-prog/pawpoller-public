@@ -590,3 +590,11 @@ def test_an_empty_throttled_check_after_another_reads_as_failed():
         assert not tw_queries.tw_came_back_empty_before(conn, 7, third)           # the last one found tweets
     finally:
         conn.close()
+
+def test_another_authors_post_is_not_kept():
+    """A repost gallery-dl did not mark, or a thread's parent, carries its own author: not the account's."""
+    raw = json.dumps([[2, {"tweet_id": 1, "content": "mine", "author": {"name": "testhandle"}}],
+                      [2, {"tweet_id": 2, "content": "theirs", "author": {"name": "SomeoneElse"}}],
+                      [3, "https://pbs.twimg.com/media/x.jpg",
+                       {"tweet_id": 2, "content": "theirs", "author": {"name": "SomeoneElse"}}]])
+    assert [t["tweet_id"] for t in gallerydl._parse_dump_json(raw, "@TestHandle")] == ["1"]

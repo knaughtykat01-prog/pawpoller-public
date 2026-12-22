@@ -126,6 +126,28 @@ class TestPostsPass:
         p = calls[0]["parent"]
         assert p["uri"].startswith("part-") and p["root_uri"] == f"bsky-{pid}" and p["root_cid"] == "cid-root"
 
+    def test_a_thread_part_error_leaves_the_post_sent(self, conn, replies, fake_posts, monkeypatch):
+        """PARTSENDFAIL: an unexpected error in the part sender stops the thread only. The run's line said
+        "failed" while the post's page said live."""
+        from posting import activity
+        calls, _ = replies
+        pid = _post(conn)
+        q.create_post(conn, body="part 2", now="t", parent_post_id=pid, thread_ordinal=1)
+
+        async def broken(*_a, **_kw):
+            raise TypeError("an unexpected keyword argument")
+        monkeypatch.setattr(post_publisher, "_publish_thread_parts", broken)
+        pc.store_post_comments(pid, {"bsky": "the end"})
+        jid = activity.start("publish", "Sample Story", ["bsky"])
+        with activity.bound(jid):
+            res = asyncio.run(post_publisher.publish_post(pid, ["bsky"]))
+        activity.finish(jid)
+        line = next(j for j in activity.snapshot() if j["id"] == jid)["lines"][0]
+        assert res[0]["success"] is True and res[0]["thread_parts"] == "0/1 parts posted"
+        assert (line["state"], line["step"]) == ("done", "Sent, but the thread stopped at part 2 of 2")
+        assert q.get_post_publications(conn, pid)[0]["status"] == "posted"
+        assert calls[0]["parent"]["uri"] == f"bsky-{pid}"        # the comment still goes, under the first post
+
     def test_a_failed_comment_never_fails_the_post(self, conn, replies, fake_posts):
         calls, fail = replies
         fail["bsky"] = "rate limited, slow down"
