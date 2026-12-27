@@ -10,11 +10,11 @@
  *
  *   tiger                 bare words → substring of title or name
  *   tag:white_tiger       has that tag
- *   -tag:cum              does NOT have it
- *   tag_exclude:cum       same thing, spelled out
+ *   -tag:sketch           does NOT have it
+ *   tag_exclude:sketch    same thing, spelled out
  *   tag:tiger,lynx        OR within one field — tiger or lynx
- *   tag:cum*              trailing wildcard
- *   artist:"Dan Crescent" quoted value, spaces kept
+ *   tag:sketch*           trailing wildcard
+ *   artist:"Ink Wolf"     quoted value, spaces kept
  *   platform:fa           posted there
  *   status:draft          not posted anywhere yet
  *   rating:explicit  type:artwork  persona:Main  series:"Sample Series"
@@ -32,7 +32,7 @@
  *     convention but nothing enforces it, and `artist:inkwolf` should find
  *     "Inkwolf".
  *   - An unterminated quote is treated as running to the end of the input,
- *     because you are searching WHILE typing — `artist:"Dan` must not blank the
+ *     because you are searching WHILE typing — `artist:"Ink` must not blank the
  *     shelf between the opening quote and the closing one.
  */
 (function () {
@@ -91,7 +91,7 @@
         const c = String(candidate || '').toLowerCase();
         if (want.indexOf('*') !== -1) {
             // Wildcards only make sense as a pattern; escape everything else so a
-            // tag like `oral_(sex)` can't blow up as a regex.
+            // tag like `membrane_(anatomy)` can't blow up as a regex.
             const rx = new RegExp('^' + want.split('*')
                 .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
                 .join('.*') + '$');

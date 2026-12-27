@@ -261,7 +261,8 @@ window.Bookshelf = {
             const disc = await API.getDiscovered();
             const all = (disc && disc.discovered) || [];
             this._discCount = all.length;
-            art = all.filter(d => d.kind === 'art' && (d.thumbnail_url || d.has_pictures));   // has_pictures: Patreon (spec 087)
+            // has_pictures: Patreon (spec 087); bulk === false: may not be the account's own art, one at a time only
+            art = all.filter(d => d.kind === 'art' && (d.thumbnail_url || d.has_pictures) && d.bulk !== false);
         } catch { return; }
         // Patch just the badge, not the whole control bar: _renderControls()
         // rebuilds the search input, which would steal focus and drop the caret
@@ -339,7 +340,7 @@ window.Bookshelf = {
             ? `<option value="junk">🗑 Junk (${junkCount})</option>` : '';
         const shelfControls = isDisc ? '' : `
                 ${personaSel}
-                <input id="shelf-search" class="shelf-input" type="search" placeholder="Search — try tag:white_tiger -tag:cum artist:…" title="Bare words match title/name. Fields: tag: platform: artist: persona: rating: type: series: status:  —  prefix with - (or use tag_exclude:) to exclude, comma for or, * for wildcard, quotes for spaces. e.g. tag:white_tiger -tag:cum status:draft" value="${this.esc(this._search)}">
+                <input id="shelf-search" class="shelf-input" type="search" placeholder="Search — try tag:white_tiger -tag:sketch artist:…" title="Bare words match title/name. Fields: tag: platform: artist: persona: rating: type: series: status:  —  prefix with - (or use tag_exclude:) to exclude, comma for or, * for wildcard, quotes for spaces. e.g. tag:white_tiger -tag:sketch status:draft" value="${this.esc(this._search)}">
                 <span class="shelf-right">
                 <select id="shelf-sort" class="shelf-input shelf-sort" aria-label="Sort by">
                     <option value="recent">Recently posted</option>

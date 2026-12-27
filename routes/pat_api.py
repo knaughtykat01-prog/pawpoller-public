@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 import config
 from clients.pat import account as pat_account
-from clients.pat.client import PatAuthError, PatChallenged, PatClient, PatUnavailable
+from clients.pat.client import PatAuthError, PatChallenged, PatUnavailable
 from database import pat_queries
 from database.db import get_connection
 from polling.background import spawn_poll
@@ -53,7 +53,7 @@ async def _read(aid: int, is_default: bool, fn):
         from clients.pat.client import PAUSED
         raise HTTPException(429, PAUSED.format(when=fa_standdown.next_try_text('pat')))
     try:
-        async with PatClient(cookie) as c:
+        async with pat_account.client(cookie, aid) as c:
             camp = await c.current_campaign()
             if camp["campaign_id"] != saved:
                 raise HTTPException(409, "This Patreon sign-in is for a different page than the saved one. Sign in again.")

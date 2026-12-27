@@ -715,11 +715,16 @@ def _round_intervals(current: dict, touched) -> None:
         current.pop("interval_changed_from", None)
 
 
-def save_settings(data: dict) -> None:
+def save_settings(data: dict, refresh: bool = False, expect: dict | None = None) -> bool:
     """Merge *data* into settings.json and write.
 
     Uses read-merge-write so that keys not present in *data* are preserved.
     Thread-safe: acquires _settings_lock for the entire read-modify-write cycle.
+
+    *refresh*=True marks a machine save (a client storing a session it already holds, renewed by the site,
+    PATSESSIONDROP): it does not re-stamp ``credential_set_at``, because a renewal is not a new sign-in.
+    *expect* makes the save a compare-and-set inside that same lock take: it writes only while each named key still
+    holds that value (compared as trimmed text) and otherwise writes nothing and returns False.
 
     Credential fields are ALWAYS routed to the encrypted vault — plaintext
     settings.json never holds a secret (vault always-on as of 2.101.0).
@@ -730,6 +735,8 @@ def save_settings(data: dict) -> None:
     """
     with _settings_lock:
         current = _load_settings()
+        if expect and any(str(current.get(k) or "").strip() != str(v or "").strip() for k, v in expect.items()):
+            return False
         _before = dict(current)               # snapshot for credential-age stamping
         current.update(data)  # Overlay new values on top of existing ones
         _round_intervals(current, data)       # hosted seats: only the allowed intervals (spec 039)
@@ -742,7 +749,7 @@ def save_settings(data: dict) -> None:
         global _cred_generation
         if any(is_credential_key(k) and (data.get(k) or "") != (_before.get(k) or "") for k in data):
             _cred_generation += 1
-        _changed_creds = _platforms_with_changed_creds(_before, data)
+        _changed_creds = [] if refresh else _platforms_with_changed_creds(_before, data)
         if _changed_creds:
             from datetime import datetime as _dt, timezone as _tz
             _stamps = dict(current.get("credential_set_at") or {})
@@ -765,6 +772,7 @@ def save_settings(data: dict) -> None:
     # Fire a debounced push to the cloud server (no-op when not configured
     # or when this save originated from a pull merge — auto_sync handles both).
     _schedule_auto_sync_push()
+    return True
 
 
 def _push_log_secrets(settings: dict) -> None:
@@ -1694,7 +1702,7 @@ def merge_synced_settings(incoming: dict, client_timestamp: float | None = None)
 
 
 # ── App metadata ──
-APP_VERSION = "4.93.6"
+APP_VERSION = "4.93.7"
 # Shown after the version wherever people read it ("4.76.0 Beta"): screens, installer, release title,
 # site, Discord. Never part of APP_VERSION: the updater compares plain numbers, and GitHub's
 # releases/latest skips anything marked pre-release. "" at 5.0, the launch (release conventions, 4.76.0).

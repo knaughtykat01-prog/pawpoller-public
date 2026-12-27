@@ -1169,21 +1169,8 @@ class TWClient:
                       if m.get("type") == "photo" and m.get("media_url_https")]
         if media:
             thumbnail_url = media[0].get("media_url_https", "")
-        # Quote tweets usually carry no media of their own — the image lives in
-        # the QUOTED post (e.g. quoting someone's art). Fall back to it so the
-        # quoted image still shows (and imports).
-        if not thumbnail_url:
-            quoted = ((result.get("quoted_status_result") or {}).get("result") or {})
-            if quoted.get("__typename") == "TweetWithVisibilityResults":
-                quoted = quoted.get("tweet", quoted)
-            q_legacy = quoted.get("legacy", {}) or {}
-            q_media = ((q_legacy.get("extended_entities") or {}).get("media")
-                       or (q_legacy.get("entities") or {}).get("media") or [])
-            if q_media:
-                thumbnail_url = q_media[0].get("media_url_https", "")
-            if not media_urls:
-                media_urls = [m.get("media_url_https", "") for m in q_media
-                              if m.get("type") == "photo" and m.get("media_url_https")]
+        # A quote's own media only: the QUOTED post's picture is someone else's work, and taking it
+        # imported it as the account's art (TWREPLYIMPORT). gallery-dl (quoted=false) and the v2 API agree.
 
         # Posted at — derive from the Snowflake id (X no longer reliably fills
         # legacy.created_at in the timeline); fall back to created_at if needed.

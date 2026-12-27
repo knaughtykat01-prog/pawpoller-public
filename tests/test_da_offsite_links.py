@@ -4,13 +4,13 @@ Measured, not inferred. Deviation 1371636392 ("Sitting Serious") was sent three
 paragraphs on 2026-08-22::
 
     "Why so…seriousss?~"
-    Art by CircuitSlime - https://www.deviantart.com/circuitslime
+    Art by GearSlick - https://www.deviantart.com/gearslick
     🐾 Posted via PawPoller — pawpoller.pages.dev
 
 and DA's own `deviation/metadata` reported back two:
 
     <p>&quot;Why so…seriousss?~&quot;</p><p> </p>
-    <p>Art by CircuitSlime - <a href="https://www.deviantart.com/circuitslime">…</a></p>
+    <p>Art by GearSlick - <a href="https://www.deviantart.com/gearslick">…</a></p>
 
 The deviantart.com link came back wrapped in a real anchor. The paragraph
 carrying `pawpoller.pages.dev` was gone — not shortened, gone, taking its
@@ -18,10 +18,10 @@ paragraph with it. The operator reproduced the same boundary by hand in DA's edi
 it refused the external link and accepted the DA one.
 
 **Why this is more than a cosmetic loss.** The artist credit is rendered per
-platform, and same-site handles win — which is the only reason CircuitSlime's
+platform, and same-site handles win — which is the only reason GearSlick's
 credit survived. An artist with no DA handle rendered as::
 
-    Art by Kegeti - https://www.furaffinity.net/user/kegeti
+    Art by Morrowin - https://www.furaffinity.net/user/morrowin
 
 which is an off-site link in exactly the position DA deletes. So the credit
 didn't arrive degraded; it didn't arrive. **17 of the catalogue's 45 artists
@@ -39,11 +39,11 @@ import pytest
 
 from posting import artist_credit, attribution
 
-DA_ARTIST = {"name": "CircuitSlime", "handles": {"da": "circuitslime"}}
-FA_ARTIST = {"name": "Kegeti", "handles": {"fa": "kegeti"}}
-TW_ARTIST = {"name": "Ariryu", "handles": {"tw": "ariryu"}}
-WS_ARTIST = {"name": "LindseyVi", "handles": {"ws": "lindseyvi"}}
-NO_HANDLE = {"name": "Azzieworks", "handles": {}}
+DA_ARTIST = {"name": "GearSlick", "handles": {"da": "gearslick"}}
+FA_ARTIST = {"name": "Morrowin", "handles": {"fa": "morrowin"}}
+TW_ARTIST = {"name": "Kaitoru", "handles": {"tw": "kaitoru"}}
+WS_ARTIST = {"name": "ThistleVe", "handles": {"ws": "thistleve"}}
+NO_HANDLE = {"name": "Sprigworks", "handles": {}}
 MULTI = {"name": "Someone", "handles": {"fa": "someone", "da": "someone_da"}}
 
 
@@ -63,7 +63,7 @@ def test_a_deviantart_credit_keeps_its_link():
     """Same-site links survive, and are worth more than plain text — the fix
     must not flatten the 20 artists who ARE on DA."""
     line = artist_credit.render(DA_ARTIST, "da")
-    assert line == "Art by CircuitSlime - https://www.deviantart.com/circuitslime"
+    assert line == "Art by GearSlick - https://www.deviantart.com/gearslick"
 
 
 def test_an_artist_on_both_prefers_their_deviantart_page_on_da():
@@ -73,7 +73,7 @@ def test_an_artist_on_both_prefers_their_deviantart_page_on_da():
 
 
 def test_an_artist_with_no_handle_is_unchanged():
-    assert artist_credit.render(NO_HANDLE, "da") == "Art by Azzieworks"
+    assert artist_credit.render(NO_HANDLE, "da") == "Art by Sprigworks"
 
 
 def test_no_credit_on_da_can_ever_carry_an_off_site_url():
@@ -91,7 +91,7 @@ def test_no_credit_on_da_can_ever_carry_an_off_site_url():
 # ── other platforms are untouched ────────────────────────────────────
 
 def test_furaffinity_still_gets_its_icon_code():
-    assert artist_credit.render(FA_ARTIST, "fa") == "Art by :iconkegeti:"
+    assert artist_credit.render(FA_ARTIST, "fa") == "Art by :iconmorrowin:"
 
 
 def test_other_platforms_still_link_off_site():
@@ -99,12 +99,12 @@ def test_other_platforms_still_link_off_site():
     own rule is that unverified behaviour is not emitted OR assumed."""
     # An X handle is OFF-site on SoFurry, where the plain "Name - url" form
     # carries it. (On X itself it is a native @mention since 4.6.1.)
-    assert "twitter.com/ariryu" in artist_credit.render(TW_ARTIST, "sf")
-    assert artist_credit.render(TW_ARTIST, "tw") == "Art by @ariryu"
+    assert "twitter.com/kaitoru" in artist_credit.render(TW_ARTIST, "sf")
+    assert artist_credit.render(TW_ARTIST, "tw") == "Art by @kaitoru"
     assert "furaffinity" in artist_credit.render(FA_ARTIST, "e621")
     # InkBunny cross-links FA natively rather than with a URL, so the thing to
     # check there is that the native tag is still emitted.
-    assert artist_credit.render(FA_ARTIST, "ib") == "Art by [fa]kegeti[/fa]"
+    assert artist_credit.render(FA_ARTIST, "ib") == "Art by [fa]morrowin[/fa]"
 
 
 # ── the PawPoller line ───────────────────────────────────────────────
@@ -144,6 +144,6 @@ def test_a_full_da_description_carries_no_off_site_url():
     off-site artist, and the PawPoller line."""
     desc = artist_credit.append_to('"Why so…seriousss?~"', FA_ARTIST, "da")
     desc = attribution.maybe_append(desc, "da", {})
-    assert "Kegeti" in desc
+    assert "Morrowin" in desc
     assert "Posted via PawPoller" in desc
     assert "http" not in desc and "pages.dev" not in desc

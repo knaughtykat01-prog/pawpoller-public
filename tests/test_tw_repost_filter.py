@@ -145,12 +145,12 @@ def test_snowflake_bad_id_returns_empty():
     assert _snowflake_to_utc(None) == ""
 
 
-def test_quote_tweet_grabs_quoted_post_image():
-    # A quote tweet has no media of its own; the image is in the quoted post.
+def test_quote_tweet_never_takes_the_quoted_post_image():
+    # TWREPLYIMPORT: the quoted post's picture is someone else's art; it must not become this post's.
     c = TWClient("a", "b", "TestHandle")
     result = {
-        "rest_id": "1994383496316678229",
-        "legacy": {"full_text": "And the second accompanying piece by @Duskhare_owo",
+        "rest_id": "1900000000000000001",
+        "legacy": {"full_text": "And the second accompanying piece by @SecondFur",
                    "favorite_count": 0, "quoted_status_id_str": "555", "entities": {}},
         "quoted_status_result": {"result": {
             "rest_id": "555",
@@ -160,7 +160,7 @@ def test_quote_tweet_grabs_quoted_post_image():
     }
     d = c._extract_tweet_stats(result)
     assert d["content_type"] == "quote"
-    assert d["thumbnail_url"] == "https://pbs.twimg.com/media/QUOTED.jpg"
+    assert d["thumbnail_url"] == "" and d["media_urls"] == []
 
 
 def test_extract_uses_snowflake_when_created_at_missing():

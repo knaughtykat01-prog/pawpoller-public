@@ -51,15 +51,15 @@ def _work(root, name, artist_name):
 
 def test_a_rename_carries_the_handles_to_the_new_key():
     conn = get_connection()
-    key = aq.upsert_artist(conn, "Dan Cresent Wolf",
-                           handles={"fa": "crescent0100", "ib": "DanCrescentWolf"})
-    r = aq.rename_artist(conn, key, "Dan Crescent Wolf")
+    key = aq.upsert_artist(conn, "Pen Wight",
+                           handles={"fa": "penwright01", "ib": "PenWright"})
+    r = aq.rename_artist(conn, key, "Pen Wright")
     conn.commit()
 
     assert r["rekeyed"] is True
     assert aq.get_artist(conn, key) is None, "the old key must not linger"
-    moved = aq.find_by_name(conn, "Dan Crescent Wolf")
-    assert moved["handles"] == {"fa": "crescent0100", "ib": "DanCrescentWolf"}
+    moved = aq.find_by_name(conn, "Pen Wright")
+    assert moved["handles"] == {"fa": "penwright01", "ib": "PenWright"}
     conn.close()
 
 
@@ -67,29 +67,29 @@ def test_the_old_name_survives_as_an_alias():
     """Descriptions credit whatever spelling was used at the time, so dropping
     the old name breaks the search that finds them."""
     conn = get_connection()
-    key = aq.upsert_artist(conn, "Zolshii", handles={"fa": "zolshii"})
-    aq.rename_artist(conn, key, "SNAPPAKAPPA")
+    key = aq.upsert_artist(conn, "Mossbark", handles={"fa": "mossbark"})
+    aq.rename_artist(conn, key, "BRAMBLEKIT")
     conn.commit()
 
-    a = aq.find_by_name(conn, "SNAPPAKAPPA")
-    assert "Zolshii" in a["aliases"]
-    assert "SNAPPAKAPPA" in [x["name"] for x in aq.list_artists(conn, "zolshii")]
+    a = aq.find_by_name(conn, "BRAMBLEKIT")
+    assert "Mossbark" in a["aliases"]
+    assert "BRAMBLEKIT" in [x["name"] for x in aq.list_artists(conn, "mossbark")]
     conn.close()
 
 
 def test_a_respelling_that_normalises_the_same_is_display_only():
-    """'cherry_kid' -> 'Cherry Kid' is the SAME key. Treating it as a re-key
+    """'plum_pup' -> 'Plum Pup' is the SAME key. Treating it as a re-key
     would delete and reinsert the row for no reason."""
     conn = get_connection()
-    key = aq.upsert_artist(conn, "cherry_kid", handles={"fa": "cherryblossomkid"})
-    r = aq.rename_artist(conn, key, "Cherry Kid")
+    key = aq.upsert_artist(conn, "plum_pup", handles={"fa": "plumblossompup"})
+    r = aq.rename_artist(conn, key, "Plum Pup")
     conn.commit()
 
     assert r["rekeyed"] is False
     assert r["key"] == key
     a = aq.get_artist(conn, key)
-    assert a["name"] == "Cherry Kid"
-    assert a["handles"] == {"fa": "cherryblossomkid"}
+    assert a["name"] == "Plum Pup"
+    assert a["handles"] == {"fa": "plumblossompup"}
     conn.close()
 
 
@@ -222,14 +222,14 @@ def test_counts_are_opt_in(client, archive):
 
 
 def test_counts_match_on_a_differently_spelled_credit(client, archive):
-    """The count keys on the normalised name, so a piece crediting 'dan crescent
-    wolf' still counts towards 'Dan Crescent Wolf'."""
+    """The count keys on the normalised name, so a piece crediting 'pen
+    wright' still counts towards 'Pen Wright'."""
     conn = get_connection()
-    aq.upsert_artist(conn, "Dan Crescent Wolf")
+    aq.upsert_artist(conn, "Pen Wright")
     conn.commit()
     conn.close()
-    _work(archive, "SpelledOddly", "dan  crescent-wolf")
+    _work(archive, "SpelledOddly", "pen  -wright")
 
     counted = client.get("/api/artists", params={"with_counts": "true"}).json()["artists"]
-    got = next(a for a in counted if a["name"] == "Dan Crescent Wolf")
+    got = next(a for a in counted if a["name"] == "Pen Wright")
     assert got["works"] == 1

@@ -68,6 +68,40 @@ POST_TOO_LARGE = "That post's pictures are larger than PawPoller brings in at on
 LOCK_WAIT = 30.0                # how long an import waits for a read to finish before saying BUSY
 UNREADABLE = "Patreon couldn't be read just now. Try again later."
 _last = 0.0
+# During an "Import all" (routes/artwork_api._import_many) the sign-in Patreon renews is carried from post to post and
+# stored once when the run ends, not once a post (up to RUN_CAP vault writes): {account id: [stored at first, newest]}.
+_run: dict[int, list[str]] | None = None
+
+
+def run_begins() -> None:
+    global _run
+    _run = {}
+
+
+def run_ends() -> None:
+    """Store each account's newest renewed sign-in once (a sign-in saved during the run wins). Never raises."""
+    global _run
+    import logging
+
+    from clients.pat import account as pat_account
+    held, _run = _run or {}, None
+    for aid, (was, now) in held.items():
+        try:
+            pat_account.save_renewed(aid, was, now)
+        except Exception as e:  # noqa: BLE001 — a failed save never fails the run
+            logging.getLogger(__name__).warning("pat: couldn't store the renewed sign-in: %s", type(e).__name__)
+
+
+def _keep_renewed(aid: int):
+    """resolve()'s renewal hook: carried to the next post during a run, else stored at once."""
+    from clients.pat import account as pat_account
+
+    def keep(was: str, now: str) -> None:
+        if _run is None:
+            pat_account.save_renewed(aid, was, now)
+        else:
+            _run[aid] = [_run.get(aid, [was])[0], now]
+    return keep
 
 
 class PatImportError(ValueError):
@@ -152,7 +186,9 @@ async def resolve(row: dict) -> dict:
         @site_turn("pat")
         async def run_pat_import():
             creds = config.resolve_account_credentials("pat", aid, is_default, config.get_settings())
-            async with PatClient(creds.get("pat_cookie") or "", transport=pat_poller._transport) as client:
+            carried = (_run or {}).get(aid)
+            async with PatClient(carried[1] if carried else creds.get("pat_cookie") or "",
+                                 transport=pat_poller._transport, on_renew=_keep_renewed(aid)) as client:
                 await _before_request()
                 camp = await client.current_campaign()
                 if camp["campaign_id"] != vals["campaign_id"]:

@@ -2,6 +2,16 @@
 
 Generated from the release notes: each version's plain-language summary.
 
+## [4.93.7] - 2026-12-27 - Fixes
+
+> - The Library's search box shows a plainer example search.
+> - Patreon stays signed in longer: PawPoller now keeps the sign-in that Patreon renews while it works.
+> - The Patreon expiry message now says how to sign in again. Signing out of Patreon in that browser also signs PawPoller out.
+> - "Import all" no longer brings in other people's art: the picture in a post you quoted on X, a Bluesky link preview, or a Tumblr reblog.
+> - "Import all" now leaves out X replies and quote posts. Import the ones that are your art one at a time from Discovered.
+> - "Import all" also leaves out older posts that may hold someone else's picture. Each still has its own Import button.
+> - A post PawPoller knows is a repost or a reblog can no longer be imported, even one at a time.
+
 ## [4.93.6] - 2026-12-14 - Fixes
 
 > - While FurAffinity's bot check turns PawPoller away, PawPoller now waits before it tries again, also when the FurAffinity relay is on.
@@ -224,25 +234,3 @@ Generated from the release notes: each version's plain-language summary.
 > - DeviantArt literature no longer shows the hidden marker lines from your story file.
 > - Saving a story in the editor on Windows no longer changes the line endings of the whole file.
 > - The Instagram setup guide now goes one click at a time, and every setup guide has tick boxes that remember your place.
-
-## [4.88.8] - 2026-11-04 - Safer versions, the right chapter, small safety fixes
-
-> - In safe mode, an adult version of a piece now stays blurred, in the version strip and after you switch to it.
-> - A cleaner version of a picture no longer goes out with the adult picture's thumbnail.
-> - Posting chapter 1 of a long story no longer picks up chapter 10's file.
-> - Toyhouse sign-ins keep the account's own name, and a refused sign-in no longer leaves an empty account behind.
-> - The Inbox no longer fills with every Toyhouse comment ever: ones over a year old count as handled, as on other sites.
-> - Moving to another PawPoller: if saving stops part-way, everything is put back; if copying pictures stops, it says why and how to finish.
-> - Moving files made from now on are much harder to unlock without the phrase. Older moving files still open.
-> - On a hosted seat, a move bigger than the seat's 20 GB is refused before it starts uploading.
-> - Pressing Post again (or in a second tab) while the same thing is still posting no longer sends it twice.
-> - Scheduling something that's already scheduled for that site now asks before scheduling it a second time.
-> - Pictures now go out without their hidden details, like where a photo was taken, the phone or camera, and your art app's name.
-> - Your stored pictures are never changed: PawPoller sends a cleaned copy. Turn it off in Settings → Posting.
-> - If a picture's details can't be removed, the result, the bell and the posting log say so, and the check before posting warns you first.
-> - The desktop app can now move to a different server: choose Change server… in its tray menu or on its "can't reach your server" page.
-> - It checks the new address and key before saving anything, and shows which server you're moving to; if something's wrong, nothing changes.
-> - Fixed a gap that let pages on your server read the desktop app's own key for it.
-> - Links a page opens in a new window now only go to your web browser or email app, never to other programs.
-> - Saving Settings → Publishing no longer disconnects a paired desktop.
-> - A paired desktop's Never post list and server connection now stay on that device instead of syncing across.

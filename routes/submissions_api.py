@@ -28,6 +28,7 @@ from database import personas as personas_db
 from database import masterpiece_queries
 from database import platform_metrics
 from posting import video_media
+from posting.artwork_importer import OTHERS_POSTS, _own_media_urls
 from database import posting_queries
 
 logger = logging.getLogger(__name__)
@@ -767,6 +768,40 @@ def _label_pat_rows(rows: list[dict], settings: dict) -> None:
         r["_page_18"] = bool(pages[aid].get("is_nsfw"))
 
 
+def _held_back(platform: str, stype: str, d: dict) -> bool:
+    """TWREPLYIMPORT: a row "Import all" leaves out. It stays listed with its own Import button (never dropped), so
+    one that is the account's own work, or a post made before a handle was renamed, can still come in."""
+    t = stype.strip().lower()
+    if platform == "tw":
+        # A reply's picture is rarely a finished piece, a quote stored before 4.93.7 can hold the QUOTED post's
+        # picture, and another author's post is a repost an older reader stored as the account's own (XOTHERSPOSTS).
+        author, own = (str(x or "").lstrip("@").lower() for x in (d.get("username"), d.get("_tracked_handle")))
+        return t in ("reply", "quote") or bool(author and own and author != own)
+    if platform == "bsky":      # stored before 4.93.7: a link card's preview as the only picture
+        return bool(d.get("thumbnail_url")) and not _own_media_urls(d) and not video_media.parse(d.get("video_media"))
+    if platform == "tum":       # last written before 4.93.7, which stored a reblog as the blog's own post
+        return bool(d.get("_before_reblog_mark"))
+    return False
+
+
+def _mark_held_rows(conn, plat: str, rows: list[dict], settings: dict) -> None:
+    """What `_held_back` needs from outside the row: X's tracked handle per account, and whether a Tumblr row was
+    last written before this version first started (`pp_meta`, set once by database/db.py)."""
+    import config
+    if plat == "tw":
+        handles = {aid: config.resolve_account_credentials("tw", aid, bool(dflt), settings).get("tw_target_user") or ""
+                   for aid, dflt in conn.execute("SELECT account_id, is_default FROM accounts WHERE platform = 'tw'")}
+        for r in rows:
+            r["_tracked_handle"] = handles.get(r.get("account_id"), "")
+    elif plat == "tum":
+        try:
+            mark = conn.execute("SELECT value FROM pp_meta WHERE key = 'tum_reblog_marked_since'").fetchone()
+        except Exception:
+            mark = None
+        for r in rows:
+            r["_before_reblog_mark"] = not mark or not r.get("updated_at") or r["updated_at"] < mark[0]
+
+
 def build_discovered(platform_rows: list[tuple], linked: set) -> list[dict]:
     """Normalize per-platform submission rows into the discovered-unlinked list.
 
@@ -788,8 +823,9 @@ def build_discovered(platform_rows: list[tuple], linked: set) -> list[dict]:
             # clients/bsky `_post_mentions_did`), because a post ABOUT you is worth
             # counting. It is not YOUR work, so it must never be offered for import —
             # people tagging an artist filled the Library with other people's posts.
-            if str(stype).strip().lower() in ("repost", "retweet"):
+            if str(stype).strip().lower() in OTHERS_POSTS:
                 continue
+            in_bulk = not _held_back(platform, str(stype), d)
             thumb = (d.get("thumbnail_url") or d.get("thumb_url") or d.get("download_url")
                      or d.get("media_url") or d.get("file_url") or "")
             # Spec 087: Patreon stores no picture address (they expire); "holds pictures" is its own column.
@@ -798,6 +834,7 @@ def build_discovered(platform_rows: list[tuple], linked: set) -> list[dict]:
                 **({"has_pictures": pics, "audience": d.get("audience") or "",
                     "audience_label": d.get("_audience_label") or "", "page_18": bool(d.get("_page_18"))}
                    if platform == "pat" else {}),
+                **({} if in_bulk else {"bulk": False}),
                 "platform": platform,
                 "submission_id": sid,
                 "title": d.get(title_col) or f"#{sid}",
@@ -863,6 +900,7 @@ def get_discovered_unlinked(conn, platform_filter: str | None = None) -> list[di
         rows = [r for r in rows if not from_never_post(r, settings)]
         if plat == "pat":
             _label_pat_rows(rows, settings)
+        _mark_held_rows(conn, plat, rows, settings)
         platform_rows.append((plat, cfg, rows))
     return build_discovered(platform_rows, linked)
 

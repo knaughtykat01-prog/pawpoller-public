@@ -175,17 +175,21 @@ def _b_th(c, pk):
 
 
 class _PatProbe:
-    """Spec 084: the Patreon session against the account's page name, in the shared session-dict shape."""
+    """Spec 084: the Patreon session against the account's page name, in the shared session-dict shape. probe_account
+    sets ``account_id``, so a cookie Patreon renews during the Test is stored on that account (PATSESSIONDROP)."""
 
     def __init__(self, c):
-        from clients.pat.client import PatClient
-        self._page, self._client = c.get("pat_username", ""), PatClient(c.get("pat_cookie", ""))
+        self._page, self._cookie = c.get("pat_username", ""), c.get("pat_cookie", "")
+        self.account_id, self._client = None, None
 
     async def validate_session(self):
+        from clients.pat import account as pat_account
+        self._client = pat_account.client(self._cookie, self.account_id)
         return await self._client.validate_session(expected_page=self._page)
 
     async def close(self):
-        await self._client.close()
+        if self._client is not None:
+            await self._client.close()
 
 
 def _b_pat(c, pk):
@@ -354,6 +358,8 @@ async def probe_account(platform: str, creds: dict, account_id: int, is_default:
     if not gate(creds):
         return _unconfigured(f"No credentials stored for this {_LABELS.get(platform, platform)} account.")
     client = build(creds, proxy_kwargs(settings, platform))
+    if platform == "pat":
+        client.account_id = account_id     # the Test stores what Patreon renews on this account, not the default
     try:
         try:
             verdict = await asyncio.wait_for(_run(kind, client, creds), _TEST_CAP.get(platform))

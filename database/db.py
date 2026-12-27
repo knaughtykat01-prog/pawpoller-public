@@ -1240,6 +1240,13 @@ def _run_migrations(conn: sqlite3.Connection) -> None:
                 "INSERT OR REPLACE INTO pp_meta (key, value) VALUES "
                 "('pub_account_backfill_v1', datetime('now'))")
 
+    # TWREPLYIMPORT (4.93.7): before it a Tumblr reblog was stored as the blog's own post. The first start under it
+    # is recorded once; a row last written before then stays out of "Import all" until a poll rewrites it
+    # (routes/submissions_api `_held_back`).
+    if "tum_submissions" in tables:
+        conn.execute("CREATE TABLE IF NOT EXISTS pp_meta (key TEXT PRIMARY KEY, value TEXT)")
+        conn.execute("INSERT OR IGNORE INTO pp_meta (key, value) VALUES ('tum_reblog_marked_since', datetime('now'))")
+
     # Migration: Personas (cross-platform account grouping). A persona bundles
     # accounts across platforms into one logical identity for scoped views +
     # per-persona digests. accounts.persona_id is a SOFT reference (no SQL FK):

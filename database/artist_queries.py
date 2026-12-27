@@ -42,8 +42,8 @@ def artist_key(name: str) -> str:
 
     Case, spaces and punctuation are stripped because the catalogue credits the
     same person several ways. The lookup hit exactly this: it had to record a
-    ``corrected_name`` for "Dan Cresent Wolf" → "Dan Crescent Wolf", and the
-    handles are spelled ``DanCrescentWolf``. Collapsing them is what stops one
+    ``corrected_name`` for "Pen Wight" → "Pen Wright", and the
+    handles are spelled ``PenWright``. Collapsing them is what stops one
     artist becoming three rows that each know a third of their handles.
     """
     return _KEY_STRIP.sub("", (name or "").lower())
@@ -61,7 +61,7 @@ def _loads(raw, fallback):
 #
 # The lookup wrote 90 notes across the 44 artists, so treating every one as an
 # alarm flagged 44 of 44 — which is the same as flagging none. Most are useful
-# context ("alias 'Tavi', they/them", "Weasyl dormant since 2015"). A minority
+# context ("alias 'Pip', they/them", "Weasyl dormant since 2015"). A minority
 # describe a way to get the credit WRONG: a dead account, a rebrand, a
 # look-alike handle, a typo in the recorded one, an explicit prohibition.
 #
@@ -149,7 +149,7 @@ def list_artists(conn: sqlite3.Connection, q: str = "", limit: int = 500) -> lis
 
     The search covers handles as well as names because the credit tail in an old
     description is often the handle rather than the display name — looking up
-    "honeyvanillaa" has to find Azzieworks.
+    "toffeemaplee" has to find Sprigworks.
     """
     term = (q or "").strip().lower()
     if term:
@@ -179,8 +179,8 @@ def get_artist(conn: sqlite3.Connection, key: str) -> dict | None:
 def find_by_name(conn: sqlite3.Connection, name: str) -> dict | None:
     """Resolve a typed name to a registry entry via the normalised key.
 
-    This is what makes the editor auto-fill: type "azzie works" and get
-    Azzieworks's verified handles back without knowing the exact spelling.
+    This is what makes the editor auto-fill: type "sprig works" and get
+    Sprigworks's verified handles back without knowing the exact spelling.
     """
     return get_artist(conn, artist_key(name))
 
@@ -316,8 +316,8 @@ def rename_artist(conn: sqlite3.Connection, key: str, new_name: str) -> dict:
     """Rename an artist in the registry, carrying their handles and research.
 
     ``artist_key`` is derived from the name, so a real rename changes the key
-    and the handle rows have to move with it. A pure re-spelling ("cherry_kid"
-    → "Cherry Kid") normalises to the SAME key and is only a display change —
+    and the handle rows have to move with it. A pure re-spelling ("plum_pup"
+    → "Plum Pup") normalises to the SAME key and is only a display change —
     handled without touching handles at all.
 
     The old name is kept as an alias. The catalogue's descriptions credit

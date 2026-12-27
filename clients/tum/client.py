@@ -247,7 +247,7 @@ class TumClient:
     # -- Post Discovery -------------------------------------------------------
 
     async def get_all_post_uris(self) -> list[dict]:
-        """Fetch all original posts for the blog, newest first. Returns items
+        """Fetch all posts for the blog (reblogs too, marked in _parse_post), newest first. Returns items
         carrying the raw post under 'post' (the listing already has note_count,
         so the details pass needs no extra round-trip). Offset/limit paging."""
         if not await self.ensure_logged_in():
@@ -263,7 +263,7 @@ class TumClient:
             data = await self._get_json(
                 f"/blog/{self.blog}/posts",
                 {"api_key": self.api_key, "limit": str(limit), "offset": str(offset),
-                 "notes_info": "false", "reblog_info": "false", "filter": "text"},
+                 "notes_info": "false", "reblog_info": "true", "filter": "text"},
             )
             posts = ((data or {}).get("response") or {}).get("posts") if isinstance(data, dict) else None
             if posts is None and not all_posts:   # MISSINGEMPTY: a failed first page is not an empty blog
@@ -335,7 +335,10 @@ class TumClient:
             "full_text": _strip_html(str(post.get("body") or post.get("caption") or "")),
             "username": post.get("blog_name", self._blog_name),
             "posted_at": posted_at,
-            "content_type": post.get("type", "post"),   # text/photo/quote/link/...
+            # A reblog's photos are the original blog's: marked so it is never imported as this blog's art
+            # (TWREPLYIMPORT); its notes stay tracked. reblog_info=true adds the reblogged_* fields.
+            "content_type": ("reblog" if post.get("reblogged_from_id") or post.get("reblogged_root_id")
+                             else post.get("type", "post")),   # text/photo/quote/link/...
             "rating": "General",
             "description": title,
             "keywords": [t for t in (post.get("tags") or []) if t],

@@ -22,13 +22,13 @@ from database import artist_queries as aq
 # ── identity ─────────────────────────────────────────────────────
 
 def test_spelling_drift_collapses_to_one_artist():
-    """The lookup itself hit this — it recorded a `corrected_name` for
-    'Dan Cresent Wolf' → 'Dan Crescent Wolf', and the handles spell it
-    'DanCrescentWolf'. Three spellings must not become three artists that each
+    """The lookup itself hit this — it recorded a `corrected_name` for a
+    misspelt name ('Pen Wight' → 'Pen Wright' here), and the handles spell it
+    'PenWright'. Three spellings must not become three artists that each
     know a third of the handles."""
     keys = {aq.artist_key(n) for n in
-            ("Dan Crescent Wolf", "DanCrescentWolf", "dan crescent wolf",
-             "Dan  Crescent-Wolf")}
+            ("Pen Wright", "PenWright", "pen wright",
+             "Pen  -Wright")}
     assert len(keys) == 1
 
 
@@ -97,11 +97,11 @@ def test_a_handle_can_be_removed():
 
 def test_search_finds_an_artist_by_their_handle():
     """Old descriptions credit the handle, not the display name — searching for
-    'honeyvanillaa' has to find Azzieworks."""
+    'toffeemaplee' has to find Sprigworks."""
     conn = get_connection()
-    aq.upsert_artist(conn, "SearchTarget", handles={"da": "honeyvanillaa"})
+    aq.upsert_artist(conn, "SearchTarget", handles={"da": "toffeemaplee"})
     conn.commit()
-    assert "SearchTarget" in [a["name"] for a in aq.list_artists(conn, "honeyvan")]
+    assert "SearchTarget" in [a["name"] for a in aq.list_artists(conn, "toffeemap")]
     conn.close()
 
 
@@ -109,10 +109,10 @@ def test_resolving_a_loosely_typed_name_returns_the_handles():
     """This is the auto-fill: type it however you remember it, get the verified
     handles back."""
     conn = get_connection()
-    aq.upsert_artist(conn, "Racer Dragon", handles={"fa": "racerdragon", "tw": "RacerDrgn"})
+    aq.upsert_artist(conn, "Ember Drake", handles={"fa": "emberdrake", "tw": "EmberDrk"})
     conn.commit()
-    a = aq.find_by_name(conn, "racer  dragon")
-    assert a and a["handles"]["fa"] == "racerdragon"
+    a = aq.find_by_name(conn, "ember  drake")
+    assert a and a["handles"]["fa"] == "emberdrake"
     conn.close()
 
 
@@ -126,11 +126,11 @@ def test_an_unknown_name_resolves_to_nothing_rather_than_a_guess():
 
 @pytest.mark.parametrize("note", [
     "NOT on FurAffinity - /user/inkwolf is user-not-found",
-    "their old FurAffinity account /user/zolshii is DEAD - FA returns 'Account disabled'",
-    "THEY REBRANDED - '@zolshii' is now their PERSONAL/gaming account",
-    "x.com/LindseyVi (no underscores) IS live but is a different handle - do not substitute",
-    "TYPO RESOLVED: the recorded FA handle 'raxkiyamto' is a 404",
-    "do NOT credit deviantart.com/cherrykid - empty placeholder, not this artist",
+    "their old FurAffinity account /user/mossbark is DEAD - FA returns 'Account disabled'",
+    "THEY REBRANDED - '@mossbark' is now their PERSONAL/gaming account",
+    "x.com/ThistleVe (no underscores) IS live but is a different handle - do not substitute",
+    "TYPO RESOLVED: the recorded FA handle 'brindlemto' is a 404",
+    "do NOT credit deviantart.com/plumpup - empty placeholder, not this artist",
 ])
 def test_notes_that_would_cause_a_wrong_credit_are_warnings(note):
     warnings, context = aq.classify_flags([note])
@@ -138,10 +138,10 @@ def test_notes_that_would_cause_a_wrong_credit_are_warnings(note):
 
 
 @pytest.mark.parametrize("note", [
-    "alias 'Tavi', they/them",
+    "alias 'Pip', they/them",
     "Weasyl dormant since 2015, no cross-reference",
     "found from scratch - no seed handle existed",
-    "alias Brodie, they/she, Australian",
+    "alias Fennel, they/she, Canadian",
 ])
 def test_ordinary_context_is_not_alarmed(note):
     warnings, context = aq.classify_flags([note])
@@ -151,7 +151,7 @@ def test_ordinary_context_is_not_alarmed(note):
 def test_classification_actually_discriminates():
     """The whole point. Treating all 90 lookup notes as alarms flagged 44 of 44
     artists, which is identical to flagging none of them."""
-    mixed = ["alias 'Tavi', they/them",
+    mixed = ["alias 'Pip', they/them",
              "their FA account is DEAD",
              "Weasyl dormant since 2015"]
     warnings, context = aq.classify_flags(mixed)
@@ -167,9 +167,9 @@ def test_classification_is_exposed_on_the_artist_record():
     """The editor reads warnings/context off the artist, so they have to be part
     of the record rather than something the caller recomputes."""
     conn = get_connection()
-    aq.upsert_artist(conn, "ClassifyMe", flags=["alias Bo", "their DA is DEAD"])
+    aq.upsert_artist(conn, "ClassifyMe", flags=["alias Dot", "their DA is DEAD"])
     conn.commit()
     a = aq.find_by_name(conn, "ClassifyMe")
     assert a["warnings"] == ["their DA is DEAD"]
-    assert a["context"] == ["alias Bo"]
+    assert a["context"] == ["alias Dot"]
     conn.close()

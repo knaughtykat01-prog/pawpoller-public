@@ -375,8 +375,8 @@ class PatreonPoster(PlatformPoster):
         choices = choices_for(package, vals)
         rating = effective_rating(package.rating)
         draft = None
-        async with PatClient(cookie, transport=self._transport, upload_transport=self._upload_transport,
-                             sleep=self._sleep) as c:
+        async with pat_account.client(cookie, self._aid(), transport=self._transport,
+                                      upload_transport=self._upload_transport, sleep=self._sleep) as c:
             try:
                 camp = await c.current_campaign()
                 if camp["campaign_id"] != vals["campaign_id"]:

@@ -3664,7 +3664,7 @@ async def get_tag_database():
         {
           "tags":    [{"name": "raccoon", "category": "physical",
                        "section": "SPECIES & BODY TYPE", "desc": "..."}, ...],
-          "aliases": {"boobs": "breasts", ...},
+          "aliases": {"bunny": "rabbit", ...},
           "version": "<sha256>"
         }
 

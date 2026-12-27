@@ -551,11 +551,10 @@ class BskyClient:
         thumbnail_url = ""
         media_urls: list[str] = []
         img_list = []
+        # A link card's preview (embed.external) is the linked page's picture, often someone else's art: not the
+        # post's own, so never its thumbnail (the importer took it as the account's art, TWREPLYIMPORT).
         if embed_type == "app.bsky.embed.images#view":
             img_list = embed.get("images", []) or []
-        elif embed_type == "app.bsky.embed.external#view":
-            ext = embed.get("external", {})
-            thumbnail_url = ext.get("thumb", "")
         elif embed_type == "app.bsky.embed.recordWithMedia#view":
             # Quote-with-media: the image is under embed.media.
             media = embed.get("media", {}) or {}

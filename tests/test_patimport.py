@@ -406,6 +406,31 @@ def test_import_all_includes_patreon_is_repeatable_and_capped(page, monkeypatch)
         artwork_api._IMPORT_RUN.release()
 
 
+def test_an_import_run_stores_patreons_renewal_once(page, monkeypatch):
+    """Each post's check renews the session: the run carries the newest to the next post and saves it once, at the
+    end, not once a post (PATSESSIONDROP's review)."""
+    import httpx
+
+    from routes import artwork_api
+    fake, _ = page
+    n, sent = iter(range(1, 100)), []
+
+    def renewing(request):
+        r = fake.handler(request)
+        if request.url.path != "/api/current_user":
+            return r
+        sent.append(request.headers.get("cookie", ""))
+        return httpx.Response(r.status_code, content=r.content,
+                              headers=r.headers.multi_items() + [("set-cookie", f"session_id=RUN_{next(n)}; Path=/")])
+    monkeypatch.setattr(pat_poller, "_transport", httpx.MockTransport(renewing))
+    saves, real = [], config.save_settings
+    monkeypatch.setattr(config, "save_settings", lambda d, *a, **k: (saves.append(d), real(d, *a, **k))[1])
+    assert artwork_api.import_all_discovered_art()["imported"] == 5
+    assert [d for d in saves if "pat_cookie" in d] == [{"pat_cookie": "session_id=RUN_5"}]
+    assert sent[1:] == [f"session_id=RUN_{i}" for i in range(1, 5)]       # each post used the newest
+    assert config.get_settings()["pat_cookie"] == "session_id=RUN_5"
+
+
 def test_bot_check_ends_the_patreon_part(page):
     from routes import artwork_api
     fake, _ = page

@@ -194,6 +194,12 @@ _NON_IMAGE_TYPE_HINTS = ("writing", "story", "document", "poetry", "prose",
                          "journal", "music", "audio", "text")
 
 
+# Someone else's post the account shared, kept only for its numbers: never offered for import (build_discovered) and
+# refused by a direct request too. A reply or a quote is not here: its own Import button is the way in (TWREPLYIMPORT).
+OTHERS_POSTS = ("repost", "retweet", "reblog")
+OTHERS_POST_ERROR = "This is someone else's post that the account shared (a repost or reblog), so it can't be imported."
+
+
 def _non_image_type_label(row: dict) -> str:
     """The submission's type label if it is clearly NOT an image, else ''."""
     for key in ("type_name", "content_type", "type", "category"):
@@ -236,6 +242,9 @@ def import_artwork(platform: str, submission_id: str) -> dict:
     from database.accounts import NEVER_POST_IMPORT_ERROR, from_never_post
     if from_never_post(d):
         raise ValueError(NEVER_POST_IMPORT_ERROR)
+    if str(d.get("category") or d.get("content_type") or d.get("subtype") or d.get("type_name") or ""
+           ).strip().lower() in OTHERS_POSTS:
+        raise ValueError(OTHERS_POST_ERROR)
     if platform == "pat":           # spec 087: after the Never-post check, before any request to Patreon
         return _import_pat(d, str(submission_id), cfg)
     kind = _non_image_type_label(d)

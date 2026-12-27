@@ -31,6 +31,7 @@ import mimetypes
 import os
 import re
 import time
+from email.utils import parsedate_to_datetime
 from html import unescape
 from urllib.parse import urljoin, urlsplit
 
@@ -71,6 +72,11 @@ MEDIA_TRIES = int(MEDIA_WAIT_S // (MEDIA_POLL_S + 1))   # each check also waits 
 JSONAPI = "application/vnd.api+json"
 OFFERED_KINDS = ("public", "patrons", "tier")      # an allow-list: nothing else is ever offered or accepted
 _ID_RE = re.compile(r"^\d{1,20}$")
+COOKIE_MAX = 8 * 1024           # the most a sign-in may save (auth.browser_login.MAX_VALUE_LEN)
+# RFC 6265 cookie-octets, used with fullmatch: no space, control character, quote, comma, ";" or backslash.
+_COOKIE_VALUE_RE = re.compile(r"[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]{1,4096}")
+EXPIRED = ("The saved Patreon sign-in has expired. Sign in to Patreon again: on the Accounts page, press Sign in "
+           "on your Patreon account.")
 _CSRF_RE = re.compile(r'<meta[^>]*name="csrf-token"[^>]*content="([^"]+)"|<meta[^>]*content="([^"]+)"[^>]*name="csrf-token"')
 _TAG_RE = re.compile(r"<[^>]+>")
 
@@ -237,16 +243,34 @@ async def _read_capped(r: httpx.Response) -> bytes:
     return bytes(out)
 
 
+def _deletes(attrs: dict) -> bool:
+    """A Set-Cookie that removes its cookie: Max-Age 0 or less, or an Expires date gone by. An unreadable one counts."""
+    try:
+        if "max-age" in attrs:
+            return int(attrs["max-age"]) <= 0
+        if "expires" in attrs:
+            return parsedate_to_datetime(attrs["expires"]).timestamp() <= time.time()
+    except (TypeError, ValueError, OverflowError):
+        return True
+    return False
+
+
 class PatClient:
     def __init__(self, cookie: str = "", *, transport: httpx.AsyncBaseTransport | None = None,
-                 sleep=asyncio.sleep, upload_transport: httpx.AsyncBaseTransport | None = None):
+                 sleep=asyncio.sleep, upload_transport: httpx.AsyncBaseTransport | None = None, on_renew=None):
+        """``on_renew(was, now)`` is called once at close when Patreon renewed a cookie we hold (PATSESSIONDROP):
+        ``was`` is the cookie string this client started with, ``now`` the string to store."""
         self.cookie = (cookie or "").strip()
         self._transport = transport
         self._upload_transport = upload_transport
         self._sleep = sleep
+        self._on_renew = on_renew
         self._client: httpx.AsyncClient | None = None
         self._csrf = ""
         self._last = 0.0
+        self._held = self._cookies()     # the names and values we hold; only these are ever renewed
+        self._fresh = False              # a held value changed since fresh_cookie() last reported
+        self._signed_out = False         # Patreon said signed out: nothing from this session is stored
 
     async def __aenter__(self):
         return self
@@ -259,6 +283,45 @@ class PatClient:
         if self._client is not None:
             await self._client.aclose()
             self._client = None
+        fresh = self.fresh_cookie()
+        if fresh and self._on_renew is not None:
+            try:
+                self._on_renew(self.cookie, fresh)
+            except Exception as e:  # noqa: BLE001 — a failed save never fails the poll or post
+                logger.warning("pat: couldn't store the renewed sign-in: %s", type(e).__name__)
+
+    def _take_renewed(self, headers: httpx.Headers) -> None:
+        """Patreon renews its session with Set-Cookie. Keep the new value of a cookie we already hold, read from
+        this answer's own Set-Cookie headers only (the caller passes an answer under 300, so a redirect's, an error
+        page's or a bot check's cookie is never kept), set for www.patreon.com (or patreon.com) and not a deletion.
+        Leave only that copy in the jar so it is what is sent next. A new name or another host's cookie is never
+        kept."""
+        changed = {}
+        for line in headers.get_list("set-cookie"):
+            first, *attrs = line.split(";")
+            name, eq, value = (s.strip() for s in first.partition("="))
+            a = {k.strip().lower(): v.strip() for k, _, v in (x.partition("=") for x in attrs)}
+            if (eq and name in self._held and value != self._held[name] and _COOKIE_VALUE_RE.fullmatch(value)
+                    and a.get("domain", _HOST).lstrip(".").lower() in (_HOST, "patreon.com") and not _deletes(a)):
+                changed[name] = value
+        if not changed:
+            return
+        jar = self._client.cookies.jar
+        for ck in [ck for ck in jar if ck.name in changed]:
+            jar.clear(ck.domain, ck.path, ck.name)
+        for k, v in changed.items():
+            self._client.cookies.set(k, v, domain=_HOST)
+        self._held.update(changed)
+        self._fresh = True
+
+    def fresh_cookie(self) -> str:
+        """The cookie string with Patreon's renewed values, reported once; "" when nothing changed, after a
+        signed-out answer, or past the size a sign-in may save. Never logged."""
+        if not self._fresh or self._signed_out:
+            return ""
+        self._fresh = False
+        out = "; ".join(f"{k}={v}" for k, v in self._held.items())
+        return out if len(out) <= COOKIE_MAX else ""
 
     def _cookies(self) -> dict[str, str]:
         if "=" not in self.cookie:          # a bare value is the session cookie
@@ -327,6 +390,8 @@ class PatClient:
                 data = await _read_capped(r)
             if is_challenge(r.status_code, r.headers, data):     # waiting cures a 429, not a bot check: say which
                 raise PatChallenged(SLOW_DOWN if r.status_code == 429 else BOT_CHECK)
+            if r.status_code < 300:      # an error page may hand out a signed-out session: never kept
+                self._take_renewed(r.headers)
             return _Answer(r.status_code, r.headers, data)
         raise PatUnavailable("Patreon redirected too many times.")
 
@@ -334,7 +399,8 @@ class PatClient:
                    step: str = "") -> dict:
         r = await self._request(method, BASE + path, body=body, params=params, write=method != "GET")
         if r.status == 401:
-            raise PatAuthError("The saved Patreon sign-in has expired. Sign in to Patreon again.")
+            self._signed_out = True
+            raise PatAuthError(EXPIRED)
         if r.status >= 400:
             why = error_detail(r.body)
             raise PatUnavailable(f"Patreon refused {step or 'the request'} (HTTP {r.status})" + (f": {why}" if why else "."),
@@ -354,7 +420,8 @@ class PatClient:
             m = _CSRF_RE.search(r.body.decode("utf-8", "replace"))
             token = (m.group(1) or m.group(2)) if m else ""
             if not token:
-                raise PatAuthError("The saved Patreon sign-in has expired. Sign in to Patreon again.")
+                self._signed_out = True
+                raise PatAuthError(EXPIRED)
             self._csrf = token
         return self._csrf
 

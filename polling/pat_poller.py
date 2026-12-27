@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 
 import config
 from clients.pat import account as pat_account
-from clients.pat.client import PatAuthError, PatChallenged, PatClient, PatPartial, PAUSED
+from clients.pat.client import PatAuthError, PatChallenged, PatPartial, PAUSED
 from database import pat_queries, supporter_queries
 from database.db import get_connection
 from polling import fa_standdown, notifications
@@ -76,7 +76,7 @@ async def run_pat_poll_cycle(account_id: int | None = None, force_full: bool = F
         creds = config.resolve_account_credentials("pat", aid, is_default, config.get_settings())
         conn = get_connection()
         log_id = pat_queries.start_pat_poll_log(conn, aid)
-        async with PatClient(creds.get("pat_cookie") or "", transport=_transport) as client:
+        async with pat_account.client(creds.get("pat_cookie") or "", aid, transport=_transport) as client:
             _progress("searching", message="Checking the Patreon sign-in...")
             camp = await client.current_campaign()
             if camp["campaign_id"] != vals["campaign_id"]:

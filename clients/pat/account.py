@@ -6,8 +6,10 @@ them so it needs no network call; ``post()`` and every poll refresh them.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
+import logging
 import time
 
 import config
@@ -120,6 +122,23 @@ def record_campaign(account_id: int, campaign: dict, rules: list[dict] | None = 
     if rules is not None:
         vals["pat_tiers"] = [{k: r[k] for k in ("rule_id", "kind", "tier_id", "title", "amount_cents")} for r in rules]
     save(account_id, **vals)
+
+
+def save_renewed(account_id: int | None, was: str, now: str) -> None:
+    """``client()``'s hook: store the cookie string Patreon renewed (PATSESSIONDROP) through the settings save (the
+    vault), in the same lock take as the check that the stored cookie is still ``was``, so a sign-in saved meanwhile
+    wins. A machine save: the sign-in's age is not re-stamped. None = the default account. Never logs a value."""
+    key = "pat_cookie" if account_id is None else config.account_setting_key(account_id, "pat_cookie", _is_default(account_id))
+    if config.save_settings({key: now}, refresh=True, expect={key: was}):
+        logging.getLogger(__name__).info("pat: stored the renewed sign-in for account %s", account_id or "default")
+
+
+def client(cookie: str, account_id: int | None = None, **kw):
+    """The PatClient for a known account (None = the default): it stores the cookie Patreon renews on that account,
+    so no poll, post, import, check or Test uses a renewal up and loses it (PATSESSIONDROP). The sign-in check
+    (``check_session``) is the one client built without it: its cookie is not stored yet."""
+    from clients.pat.client import PatClient
+    return PatClient(cookie, on_renew=functools.partial(save_renewed, account_id), **kw)
 
 
 def clear(account_id: int) -> list[str]:

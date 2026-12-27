@@ -98,7 +98,7 @@ window.Submissions = {
         // when all 54 were text tweets with no image to download — 54 guaranteed
         // failures behind one button.
         const counts = {};
-        this._discItems.filter(d => this._canImportArt(d))
+        this._discItems.filter(d => this._canImportArt(d) && d.bulk !== false)     // bulk false: one at a time only
             .forEach(d => { counts[d.platform] = (counts[d.platform] || 0) + 1; });
         const bulk = Object.keys(counts).sort().map(p =>
             `<button class="btn" data-bulk="${p}">Import all ${counts[p]} from ${this.esc(this._plat(p).label)}</button>`).join(' ');
@@ -139,6 +139,7 @@ window.Submissions = {
         const bits = [];
         if (res.pat_stopped) bits.push(`Patreon stopped the run: ${res.pat_stopped}` + (res.pat_not_tried ? ` ${res.pat_not_tried} Patreon posts were not tried.` : ''));
         if (res.pat_left) bits.push(`${res.pat_left} Patreon posts are left: press Import all again.`);
+        if (res.held_back) bits.push(`${res.held_back} posts that may not be your own art (replies, quote posts, older reposts and link previews) were left out: import the ones that are yours one at a time from Discovered.`);
         return bits.length ? ' ' + bits.join(' ') : '';
     },
 

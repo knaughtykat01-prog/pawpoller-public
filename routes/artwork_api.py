@@ -411,8 +411,12 @@ def _import_many(items: list[dict]) -> tuple[list, list, list, dict]:
     imported, skipped, failed = [], [], []
     pat_done = not_tried = left = 0
     pat_stopped = False
+    held_back = [it for it in items if it.get("bulk") is False]    # build_discovered's `_held_back`: one at a time
+    pat_import.run_begins()         # Patreon's renewed sign-in is stored once, at the end of the run
     try:
         for it in items:
+            if it.get("bulk") is False:
+                continue
             plat, sid = it["platform"], it["submission_id"]
             if plat == "pat":
                 if pat_stopped:
@@ -432,12 +436,15 @@ def _import_many(items: list[dict]) -> tuple[list, list, list, dict]:
                 if plat == "pat" and getattr(e, "stop", False):
                     pat_stopped = str(e)[:200]
     finally:
+        pat_import.run_ends()
         _IMPORT_RUN.release()
     pat: dict[str, object] = {}
     if not_tried or left:
         pat = {"pat_not_tried": not_tried, "pat_left": left}
     if pat_stopped:
         pat["pat_stopped"] = pat_stopped        # the fixed sentence, for the screen to show
+    if held_back:
+        pat["held_back"] = len(held_back)
     return imported, skipped, failed, pat
 
 

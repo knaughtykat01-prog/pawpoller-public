@@ -302,11 +302,12 @@ async def _validate(code: str, s: dict):
         return bool((await c.validate_session()).get("ok"))
     elif code == "pat":
         # Spec 084: the session's page must be the saved one (its id); a bot check raises and lands as "error".
-        from clients.pat.client import PAUSED, PatChallenged, PatClient
+        from clients.pat import account as pat_account
+        from clients.pat.client import PAUSED, PatChallenged
         from polling import fa_standdown
         if fa_standdown.remaining("pat") > 0:
             raise PatChallenged(PAUSED.format(when=fa_standdown.next_try_text('pat')))
-        async with PatClient(s.get("pat_cookie", "")) as pc:
+        async with pat_account.client(s.get("pat_cookie", "")) as pc:     # the bare keys: the default account
             return bool((await pc.validate_session(expected_campaign=str(s.get("pat_campaign_id") or ""))).get("ok"))
     else:
         raise ValueError(f"unknown platform {code}")

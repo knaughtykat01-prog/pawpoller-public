@@ -606,7 +606,7 @@
       steps: [
         APP_FIRST('Patreon'),
         { t: 'Add Patreon', b: 'On the <b>Accounts</b> page, add a Patreon account. Type your page name: the part after <code>patreon.com/</code> in your page\'s address.' },
-        { t: 'Sign in', b: 'Press <b>🔑 Sign in</b>. Patreon\'s own sign-in page opens. Sign in there and the window closes by itself.' },
+        { t: 'Sign in', b: 'Press <b>🔑 Sign in</b>. Patreon\'s own sign-in page opens. Sign in there and the window closes by itself. PawPoller uses that same sign-in, so signing out of Patreon in that window signs PawPoller out too.' },
         { t: 'Check it\'s your page', b: 'PawPoller checks the page you signed in to has the name you typed. If it doesn\'t, nothing is saved and you are told which page it found.' },
         { t: 'Pick who sees each piece', b: 'When you post a piece, tick Patreon, open its <b>Override</b>, and pick who can see it: your Patreon default, everyone, all paying members, or only the tiers you tick.' },
         { t: 'Choose the rest (optional)', b: 'In the same place you can put the pictures in the gallery or in the text of the post, add a caption under the main picture, and, for General artwork, let Patreon publish it at a set time or pick a date it becomes public.' },

@@ -12,8 +12,8 @@ Measured before the fix:
     after a CLEAR  : {'da': 'fixed',     'fa': 'right'}     <- removal does not
 
 The lookup found several handles that must be removable rather than merely
-overwritten — `deviantart.com/cherrykid` and `deviantart.com/quillfox` are empty
-look-alikes, and `raxkiyamto` is a 404 typo. Removal is therefore its own route
+overwritten — `deviantart.com/plumpup` and `deviantart.com/quillfox` are empty
+look-alikes, and `brindlemto` is a 404 typo. Removal is therefore its own route
 and its own deliberate button, never a side effect of blanking a field:
 losing a credit is worse than carrying a stale handle.
 """
