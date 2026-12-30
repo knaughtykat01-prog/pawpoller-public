@@ -23,10 +23,14 @@ Rating mapping:
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import logging
+import os
 import time
 
 import config
+from clients.otw_forms import MaybeCreated, Refused
 from clients.da.client import (
     DAClient,
     _int_id_from_url,
@@ -43,11 +47,23 @@ logger = logging.getLogger(__name__)
 # literature. post() and edit() MUST agree on this — they did not, and the
 # disagreement is the 2026-09-02 artwork-sync crash.
 _IMAGE_TYPES = ("png", "jpg", "jpeg", "gif", "webp")
+_STASH = "stash:"            # before a file's number in Sta.sh, where the record keeps a post that isn't published yet
+
+
+def _sent_as(package) -> str:
+    """What a file in Sta.sh was sent with: its title, its description and the picture that went out (watermark and all)."""
+    h = hashlib.sha256(f"{package.title}\0{package.description}\0".encode())
+    if package.file_path and os.path.isfile(package.file_path):
+        with open(package.file_path, "rb") as f:
+            while chunk := f.read(1 << 20):
+                h.update(chunk)
+    return h.hexdigest()[:12]
 
 
 class DeviantArtPoster(PlatformPoster):
 
     platform_id = "da"
+    carries_on = True
     requires_mode = "any"   # PROXY_REQUIRED like SF — CF Worker, not a desktop lock
     platform_name = "DeviantArt"
     supports_edit = True
@@ -241,7 +257,15 @@ class DeviantArtPoster(PlatformPoster):
     async def post(self, package: StoryUploadPackage) -> PostResult:
         """Create a deviation on DeviantArt — image (Sta.sh) or literature."""
         _t = self._start_timer()
+        # LOSTANSWER: a file that is in Sta.sh already is published from there. The prefix keeps its number from being
+        # read as a deviation's.
+        itemid, stash_id = "", ""
         try:
+            itemid, _, was = package.begun.removeprefix(_STASH).partition(":") if package.begun.startswith(_STASH) else ("", "", "")
+            now = await asyncio.to_thread(_sent_as, package)
+            if was != now:              # its words or its picture changed since, and Sta.sh keeps the old ones
+                itemid = ""
+            stash_id = package.begun if itemid else ""
             client, token = await self._ensure_client()
             is_mature, mature_level, mature_class = _rating_to_da(package.rating)
 
@@ -251,21 +275,24 @@ class DeviantArtPoster(PlatformPoster):
                 # stash metadata on submit and a deviation field on publish,
                 # and computing them twice is how they drift apart.
                 da_tags = tag_budget.fit(package.tags, self.platform_id)
-                stash = await client.oauth_stash_submit(
-                    package.file_path,
-                    title=package.title[:50],
-                    # Paragraph HTML, not raw text: a description made of bare
-                    # newlines has no block elements for DA's editor to map onto,
-                    # and the owner then cannot open their own description
-                    # ("Invalid Input"). It renders either way; this makes it
-                    # EDITABLE. Observed live 2026-09-02.
-                    artist_comments=description_to_da_html(package.description),
-                    tags=da_tags,
-                    access_token=token,
-                )
+                if not itemid:
+                    stash = await client.oauth_stash_submit(
+                        package.file_path,
+                        title=package.title[:50],
+                        # Paragraph HTML, not raw text: a description made of bare
+                        # newlines has no block elements for DA's editor to map onto,
+                        # and the owner then cannot open their own description
+                        # ("Invalid Input"). It renders either way; this makes it
+                        # EDITABLE. Observed live 2026-09-02.
+                        artist_comments=description_to_da_html(package.description),
+                        tags=da_tags,
+                        access_token=token,
+                    )
+                    itemid = stash["itemid"]
+                    stash_id = f"{_STASH}{itemid}:{now}"
                 settings = config.get_settings()
                 result = await client.oauth_stash_publish(
-                    stash["itemid"],
+                    itemid,
                     is_mature=is_mature,
                     mature_level=mature_level,
                     mature_classification=mature_class,
@@ -325,7 +352,10 @@ class DeviantArtPoster(PlatformPoster):
             )
         except Exception as e:
             logger.error("DA post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
+            if stash_id and stash_id == package.begun and isinstance(e, Refused):
+                return self._cant_finish(e, _t)
+            return PostResult(success=False, external_id=stash_id, error=str(e),
+                              unconfirmed=isinstance(e, MaybeCreated), duration_seconds=self._elapsed(_t))
 
     @staticmethod
     def _fingerprint(*parts: str) -> str:

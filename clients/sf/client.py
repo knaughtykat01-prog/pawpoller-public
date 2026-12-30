@@ -48,6 +48,7 @@ from typing import Any
 import httpx
 
 import config
+from clients.otw_forms import MaybeCreated, create_once
 
 logger = logging.getLogger(__name__)
 
@@ -633,9 +634,10 @@ class SoFurryClient:
         allow_comments: bool = True, allow_downloads: bool = True,
         is_wip: bool = False, optimize: bool = True,
         pixel_perfect: bool = False, is_advert: bool = False,
-        content_order: list[str] | None = None,
+        content_order: list[str] | None = None, creates: bool = False,
     ) -> dict:
-        """POST the full metadata block. Setting privacy=3 publishes.
+        """POST the full metadata block. Setting privacy=3 publishes. `creates`: it finishes a new post, so a lost
+        answer raises MaybeCreated.
 
         The official API accepts a JSON body, where the internal one demanded
         multipart with repeated ``artistTags[]`` fields — tags are a plain array now.
@@ -659,7 +661,8 @@ class SoFurryClient:
         }
         if content_order:
             payload["contentOrder"] = [str(c) for c in content_order]
-        resp = await self._api.post(f"/v1/submission/{submission_id}", json=payload)
+        sending = self._api.post(f"/v1/submission/{submission_id}", json=payload)
+        resp = await (create_once("SoFurry", sending) if creates else sending)
         return self._check(resp, f"set metadata on {submission_id}")
 
     async def set_content_order(self, submission_id: str, content_ids: list[str]) -> None:
@@ -716,11 +719,11 @@ class SoFurryClient:
         """
         await self._require_token()
 
-        resp = await self._api.put("/v1/submission")
+        resp = await create_once("SoFurry", self._api.put("/v1/submission"))
         body = self._check(resp, "create submission")
         submission_id = body.get("id")
         if not submission_id:
-            raise SoFurryError(f"SF: create returned no id: {resp.text[:200]}")
+            raise MaybeCreated("SoFurry")
         logger.info("SF: created submission %s", submission_id)
 
         await self.upload_content(submission_id, file_path)
@@ -729,7 +732,7 @@ class SoFurryClient:
         await self._set_metadata(
             submission_id,
             title=title, description=description, tags=tags,
-            category=category, sub_type=sub_type, rating=rating, privacy=privacy,
+            category=category, sub_type=sub_type, rating=rating, privacy=privacy, creates=True,
         )
 
         if thumbnail_path and os.path.isfile(thumbnail_path):  # noqa: ASYNC240

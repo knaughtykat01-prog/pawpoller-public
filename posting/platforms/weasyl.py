@@ -24,6 +24,7 @@ import re
 import tempfile
 
 import config
+from clients.otw_forms import MaybeCreated
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage
 from clients.weasyl.client import WeasylClient
 
@@ -119,7 +120,7 @@ class WeasylPoster(PlatformPoster):
             )
         except Exception as e:
             logger.error("WS post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated), duration_seconds=self._elapsed(_t))
 
     async def edit(self, external_id: str, package: StoryUploadPackage) -> PostResult:
         """Update a Weasyl submission: metadata, then the file, then the cover (4.54.4).

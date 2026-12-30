@@ -1385,6 +1385,7 @@ async def publish_check(story_name: str):
         # non-zero and stops the moment it reaches zero, so an idle matrix
         # costs nothing.
         active_jobs = posting_queries.count_active_jobs(conn, canonical)
+        maybe_there = posting_queries.maybe_there(conn, canonical)
     finally:
         conn.close()
 
@@ -1552,7 +1553,8 @@ async def publish_check(story_name: str):
                     else:
                         cell["status"] = "posted"
                 else:
-                    cell["status"] = "failed_prev" if errors else "ready_retry"
+                    cell["status"] = ("failed_prev" if errors else
+                                      "maybe_there" if (ch["index"], plat_id) in maybe_there else "ready_retry")
             else:
                 cell["status"] = "ready" if not errors else "blocked"
 
@@ -1594,6 +1596,7 @@ async def publish_check(story_name: str):
         # Spec 053: the sites whose posters honour extra["draft"] — the only ones a
         # schedule offers "Save as draft" for.
         "draft_platforms": list(DRAFT_PLATFORMS),
+        "whole_work_platforms": sorted(WORK_ORIENTED),      # LONECHAPTER: the drip can't offer these
     }
     if regen_stale:
         resp["regen_stale"] = True
@@ -2077,7 +2080,9 @@ async def schedule_publish(story_name: str, req: ScheduleRequest):
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Package build failed: {e}")
 
-    errors = poster.validate(package)
+    refusal = req.action == "post" and manager.chapter_refusal(
+        story, story_reader.empty_chapters(story), req.platform, req.chapter, getattr(poster, "platform_name", ""))
+    errors = [refusal] if refusal else poster.validate(package)
     if errors:
         raise HTTPException(status_code=400, detail=f"Validation errors: {'; '.join(errors)}")
     _story_persona_check([req.platform], {req.platform: req.account_id}, req.persona_id)
@@ -2173,6 +2178,7 @@ def _already_there(conn, canonical: str, platforms: list[str]) -> dict[tuple[int
     Posted = a publication whose status is 'posted' (the grid's own rule). Scheduled = a story
     'post' row still pending or being processed. Per site, not per account: a writer with two
     accounts on one site uses the grid."""
+    from database import posting_queries
     done: dict[tuple[int, str], str] = {}
     marks = ",".join("?" * len(platforms))
     for r in conn.execute(
@@ -2184,6 +2190,8 @@ def _already_there(conn, canonical: str, platforms: list[str]) -> dict[tuple[int
             f"SELECT chapter_index, platform FROM publications WHERE story_name = ? AND content_type = 'story' "
             f"AND status = 'posted' AND platform IN ({marks})", (canonical, *platforms)):
         done[(r[0], r[1])] = "posted"
+    for pair in posting_queries.maybe_there(conn, canonical):         # a run never sends these: a person looks first
+        done.setdefault(pair, "may be there")
     return done
 
 
@@ -2274,6 +2282,7 @@ async def drip_schedule(story_name: str, req: DripRequest):
 
     # Validate EVERY chapter × platform before enqueuing anything.
     posters = {}
+    empties = story_reader.empty_chapters(story)
     failures = []
     problems: list[dict] = []     # the same, per pair, for the preview (Amendment A)
     for platform in req.platforms:
@@ -2291,7 +2300,8 @@ async def drip_schedule(story_name: str, req: DripRequest):
                 failures.append(f"{platform} ch{ch}: package build failed — {e}")
                 problems.append({"chapter": ch, "platform": platform, "message": f"couldn't be prepared: {e}"})
                 continue
-            errors = posters[platform].validate(package)
+            refusal = manager.chapter_refusal(story, empties, platform, ch, getattr(posters[platform], "platform_name", ""))
+            errors = [refusal] if refusal else posters[platform].validate(package)
             if errors:
                 failures.append(f"{platform} ch{ch}: {'; '.join(errors)}")
                 problems.append({"chapter": ch, "platform": platform, "message": "; ".join(errors)})

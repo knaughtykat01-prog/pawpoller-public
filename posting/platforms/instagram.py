@@ -24,6 +24,7 @@ import logging
 import os
 
 import config
+from clients.otw_forms import MaybeCreated
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage
 
 logger = logging.getLogger(__name__)
@@ -109,7 +110,7 @@ class InstagramPoster(PlatformPoster):
                               duration_seconds=self._elapsed(_t))
         except Exception as e:
             logger.error("Instagram artwork post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e),
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated),
                               duration_seconds=self._elapsed(_t))
         finally:
             # Release whatever the rung set up (local stash, tunnel). Relayed

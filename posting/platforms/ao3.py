@@ -48,7 +48,7 @@ from database.db import get_connection
 from database import posting_queries
 from posting import story_reader
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage, naming_chapter, partly_posted
-from clients.otw_forms import to_otw_rating
+from clients.otw_forms import MaybeCreated, to_otw_rating
 from clients.ao3.client import AO3Client
 
 logger = logging.getLogger(__name__)
@@ -801,7 +801,7 @@ class AO3Poster(PlatformPoster):
                 success=False,
                 external_id=failed_work_id,
                 external_url=failed_url,
-                error=str(e),
+                error=str(e), unconfirmed=isinstance(e, MaybeCreated),
                 duration_seconds=self._elapsed(_t),
             )
 

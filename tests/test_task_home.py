@@ -82,9 +82,9 @@ def test_only_new_skips_posted_and_scheduled_and_counts_slots_from_what_goes_out
 
 def test_two_sites_share_a_slot_and_a_chapter_on_one_goes_only_to_the_other(story):
     _posted(1, "ib")
-    out = _drip(platforms=["ib", "sf"], only_new=True, dry_run=True)
-    assert out["slots"][0] == {"chapter": 1, "scheduled_at": "2031-01-06 09:00:00", "platforms": ["sf"]}
-    assert out["slots"][1]["platforms"] == ["ib", "sf"]
+    out = _drip(platforms=["ib", "fa"], only_new=True, dry_run=True)
+    assert out["slots"][0] == {"chapter": 1, "scheduled_at": "2031-01-06 09:00:00", "platforms": ["fa"]}
+    assert out["slots"][1]["platforms"] == ["ib", "fa"]
     assert out["rows"] == 7
 
 
@@ -175,11 +175,11 @@ def test_leaving_out_another_chapter_still_refuses_the_refused_one(story, monkey
 
 
 def test_a_left_out_chapter_still_goes_to_the_other_sites(story):
-    """Spec 061: a pair is chapter AND site — chapter 2 left off ib still goes to sf."""
-    _drip(platforms=["ib", "sf"], skip=["2:ib"])
+    """Spec 061: a pair is chapter AND site — chapter 2 left off ib still goes to fa."""
+    _drip(platforms=["ib", "fa"], skip=["2:ib"])
     got = {(x["chapter_index"], x["platform"]) for x in _rows()}
-    assert (2, "sf") in got and (2, "ib") not in got
-    assert {(c, p) for c in (1, 3, 4) for p in ("ib", "sf")} <= got
+    assert (2, "fa") in got and (2, "ib") not in got
+    assert {(c, p) for c in (1, 3, 4) for p in ("ib", "fa")} <= got
 
 
 def test_schedule_sheet_escapes_skip_values():

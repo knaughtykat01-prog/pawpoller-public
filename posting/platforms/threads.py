@@ -16,6 +16,7 @@ import os
 import tempfile
 
 import config
+from clients.otw_forms import MaybeCreated
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage
 
 logger = logging.getLogger(__name__)
@@ -73,7 +74,7 @@ class ThreadsPoster(PlatformPoster):
                               error=SHORTENED if shortened else None, duration_seconds=self._elapsed(_t))
         except Exception as e:
             logger.error("Threads post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated), duration_seconds=self._elapsed(_t))
         finally:
             if hosted:
                 await hosted.close()

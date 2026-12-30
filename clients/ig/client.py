@@ -35,6 +35,7 @@ import httpx
 import config
 from posting import video_media
 from clients.meta_graph import graph_4xx_message, numeric_id
+from clients.otw_forms import create_once, made
 
 logger = logging.getLogger(__name__)
 
@@ -430,12 +431,17 @@ class IgClient:
         message on failure (so the publisher can surface it to the user)."""
         payload = dict(data)
         payload.setdefault("access_token", self.access_token)
+        makes = url.endswith(("/media_publish", "/comments"))     # a container is never public: only these two make something
+
+        def send():
+            sending = self._http.post(url, data=payload)
+            return create_once("Instagram", sending) if makes else sending
         try:
-            resp = await self._http.post(url, data=payload)
+            resp = await send()
             if resp.status_code == 429:
                 logger.warning("IG: Rate limited (429) on POST, waiting 30s...")
                 await asyncio.sleep(30)
-                resp = await self._http.post(url, data=payload)
+                resp = await send()
             if resp.status_code >= 400:
                 try:
                     err = (resp.json() or {}).get("error", {})
@@ -444,7 +450,7 @@ class IgClient:
                     msg = resp.text[:200]
                 logger.error("IG: POST %s error (%s): %s", url, resp.status_code, msg)
                 raise RuntimeError(f"Instagram API error ({resp.status_code}): {msg}")
-            return resp.json()
+            return made("Instagram", resp, "id") if makes else resp.json()
         except httpx.HTTPError as e:
             raise RuntimeError(f"Instagram request failed: {e}")
 
@@ -492,9 +498,7 @@ class IgClient:
     async def _publish_container(self, creation_id: str) -> dict:
         res = await self._post_json(f"{_API_BASE}/{self.user_id}/media_publish",
                                     {"creation_id": creation_id})
-        media_id = str((res or {}).get("id", ""))
-        if not media_id:
-            raise RuntimeError("Instagram publish did not return a media id")
+        media_id = str(res["id"])
         permalink = ""
         try:
             d = await self._get_json(f"{_API_BASE}/{media_id}", {"fields": "permalink"})
@@ -528,8 +532,6 @@ class IgClient:
         if not await self.ensure_logged_in():
             raise RuntimeError("Instagram auth failed — reconnect the account")
         res = await self._post_json(f"{_API_BASE}/{media_id}/comments", {"message": text})
-        if not res or not res.get("id"):
-            raise RuntimeError("Instagram returned no comment id")
         return {"id": str(res["id"])}
 
     async def create_post(self, caption: str, image_urls: list[str]) -> dict:

@@ -184,6 +184,15 @@ class TestApplyResult:
                            (qid,)).fetchone()
         assert row["status"] == "failed" and "503" in row["last_error"]
 
+    @pytest.mark.parametrize("error,status", [("unconfirmed: FurAffinity gave no clear answer", "unconfirmed"),
+                                              ("FA 503", "failed")])      # an older desktop says no such word
+    def test_a_lost_answer_on_the_desktop_is_unconfirmed_here(self, conn, error, status):
+        _, qid = self._setup(conn)
+        handoff.apply_result(conn, self._result(qid, success=False, error=error, external_id="", external_url=""))
+        assert conn.execute("SELECT status FROM posting_log WHERE queue_id = ?", (qid,)).fetchone()[0] == status
+        row = conn.execute("SELECT status, last_error FROM posting_queue WHERE queue_id = ?", (qid,)).fetchone()
+        assert (row["status"], row["last_error"]) == ("failed", error)
+
     def test_a_replayed_result_is_ignored(self, conn):
         """Delivery is at-least-once, so the far side must be idempotent —
         otherwise a retried report double-counts the publication."""

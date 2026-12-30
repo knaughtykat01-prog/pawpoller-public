@@ -22,6 +22,7 @@ import logging
 import os
 
 import config
+from clients.otw_forms import MaybeCreated
 from clients.ng.client import (ART_MAX_BYTES, ART_TYPES, AUDIO_MAX_BYTES, AUDIO_TYPES, MOVIE_MAX_BYTES,
                                MOVIE_TYPES, NgClient, portal_for)
 from posting import poster_fit
@@ -104,7 +105,7 @@ class NewgroundsPoster(PlatformPoster):
                               external_url=result.get("url", ""), duration_seconds=self._elapsed(_t))
         except Exception as e:
             logger.error("Newgrounds post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated), duration_seconds=self._elapsed(_t))
         finally:
             if icon:
                 try:

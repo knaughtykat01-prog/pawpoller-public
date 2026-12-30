@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import config
+from clients.otw_forms import MaybeCreated
 from database.db import get_connection
 from database import accounts as accounts_db
 from database import posts_queries
@@ -483,7 +484,7 @@ async def _publish_one(post: dict, platform: str, account_id: int | None,
                 r = await client.create_media_post(text, items)
                 result.update(success=True, external_id=r["id"], external_url=r.get("url", ""))
             except (ThrError, RuntimeError) as e:
-                result["error"] = str(e)
+                result.update(error=str(e), unconfirmed=isinstance(e, MaybeCreated))
             finally:
                 await client.close()
                 if hosted:
@@ -558,9 +559,7 @@ async def _publish_one(post: dict, platform: str, account_id: int | None,
                                              state="draft" if sensitive else "published",
                                              label=sensitive, categories=["sexual_themes"])
                     result.update(success=bool(r["id"]), external_id=r["id"], external_url=r["url"])
-                    if not r["id"]:
-                        result["error"] = "Tumblr didn't return a post id"
-                    elif sensitive:
+                    if sensitive:
                         try:
                             ok = labelled(await tw.get_post(r["id"]))
                         except Exception:
@@ -669,8 +668,6 @@ async def _publish_one(post: dict, platform: str, account_id: int | None,
                         r = await client.post_text(text, link=_first_url(text))
                 result.update(success=bool(r.get("id")), external_id=r.get("id", ""),
                               external_url=r.get("url", ""))
-                if not r.get("id"):
-                    result["error"] = "Facebook didn't return a post id"
             except FbError as e:
                 result["error"] = str(e)
             finally:
@@ -681,7 +678,7 @@ async def _publish_one(post: dict, platform: str, account_id: int | None,
                         pass
     except Exception as e:
         logger.error("Post publish to %s failed: %s", platform, e, exc_info=True)
-        result["error"] = str(e)
+        result.update(error=str(e), unconfirmed=isinstance(e, MaybeCreated))      # the scheduler never retries that one
     return result
 
 
@@ -707,7 +704,7 @@ async def _publish_thread_parts(parts: list[dict], platform: str,
         try:
             for k, part in enumerate(parts):
                 activity.step(platform, "Thread", f"Part {k + 2} of {len(parts) + 1}")
-                why = "Bluesky rejected a thread part"
+                why, lost = "Bluesky rejected a thread part", False
                 try:
                     r = await client.create_post(part["body"], reply={
                         "root": {"uri": root["uri"], "cid": root["cid"]},
@@ -715,12 +712,13 @@ async def _publish_thread_parts(parts: list[dict], platform: str,
                     })
                 except Exception as e:      # PARTSENDFAIL: stops the chain as a refusal does; the parts sent stay in `out`
                     logger.warning("A thread part on %s failed", platform, exc_info=True)
-                    r, why = None, f"Bluesky couldn't take a thread part ({type(e).__name__})"
+                    r, lost = None, isinstance(e, MaybeCreated)
+                    why = str(e) if lost else f"Bluesky couldn't take a thread part ({type(e).__name__})"
                 res = {"platform": platform, "account_id": account_id,
                        "success": bool(r and r.get("uri")), "part": part["post_id"],
                        "external_id": (r or {}).get("uri", ""),
                        "external_url": (r or {}).get("url", ""),
-                       "error": "" if r else why}
+                       "error": "" if r else why, "unconfirmed": lost}
                 out.append(res)
                 if not res["success"]:
                     break
@@ -737,6 +735,7 @@ async def _publish_thread_parts(parts: list[dict], platform: str,
         try:
             for k, part in enumerate(parts):
                 activity.step(platform, "Thread", f"Part {k + 2} of {len(parts) + 1}")
+                lost = False
                 try:
                     r = await client.create_status(
                         part["body"], in_reply_to_id=str(prev_id),
@@ -744,12 +743,13 @@ async def _publish_thread_parts(parts: list[dict], platform: str,
                     why = client.last_error or "Mastodon rejected a thread part"
                 except Exception as e:      # PARTSENDFAIL, as on Bluesky
                     logger.warning("A thread part on %s failed", platform, exc_info=True)
-                    r, why = None, f"Mastodon couldn't take a thread part ({type(e).__name__})"
+                    r, lost = None, isinstance(e, MaybeCreated)
+                    why = str(e) if lost else f"Mastodon couldn't take a thread part ({type(e).__name__})"
                 res = {"platform": platform, "account_id": account_id,
                        "success": bool(r and r.get("id")), "part": part["post_id"],
                        "external_id": str((r or {}).get("id", "")),
                        "external_url": (r or {}).get("url", ""),
-                       "error": "" if r else why}
+                       "error": "" if r else why, "unconfirmed": lost}
                 out.append(res)
                 if not res["success"]:
                     break
@@ -872,13 +872,14 @@ async def _publish_post(post_id: int, platforms: list[str],
                 external_url=res.get("external_url", ""),
                 error=res.get("attention") or res.get("error", ""), now=_now(),
             )
-            if res.get("attention"):          # the bell lists it (4.60.0): it went out while nobody may be watching
+            if res.get("attention") or res.get("unconfirmed"):     # the bell lists it (4.60.0): it went out while nobody may be watching
                 from database import posting_queries
                 posting_queries.log_posting_action(
                     conn, platform, " ".join((post.get("body") or "").split())[:60] or "Post", 0, action="post",
-                    status="needs_attention", account_id=res["account_id"], content_type="post",
+                    status="needs_attention" if res.get("attention") else "unconfirmed",
+                    account_id=res["account_id"], content_type="post",
                     external_id=res.get("external_id", ""), external_url=res.get("external_url", ""),
-                    error_message=res["attention"])
+                    error_message=res.get("attention") or res["error"])
         finally:
             conn.close()
 
@@ -887,7 +888,7 @@ async def _publish_post(post_id: int, platforms: list[str],
     def _close(res):
         ok = bool(res.get("success"))
         activity.line_done(res["platform"], ok, url=res.get("external_url") or "",
-                           error=res.get("error") or "" if not ok else "",
+                           error=res.get("error") or "" if not ok else "", retryable=not res.get("unconfirmed"),
                            step=(KEPT_STEP if res.get("metadata_kept") else res.get("_thread_step")) if ok else None)
 
     if is_journal:                      # no thread parts, paired comments or Discord line for a journal
@@ -934,7 +935,8 @@ async def _publish_post(post_id: int, platforms: list[str],
                     res["_last_part"] = last.get("external_id", "")
                 res["thread_parts"] = f"{ok}/{len(parts)} parts posted"
                 if ok < len(parts):
-                    res["error"] = (res.get("error") or "") or "some thread parts failed"
+                    lost = next((pr["error"] for pr in part_results if pr.get("unconfirmed")), "")
+                    res["error"] = res.get("error") or (f"Part {ok + 2}: {lost}" if lost else "some thread parts failed")
                     res["_thread_step"] = f"Sent, but the thread stopped at part {ok + 2} of {len(parts) + 1}"
             else:
                 res["thread_parts"] = f"first part only ({plat} threads unsupported)"

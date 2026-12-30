@@ -30,6 +30,7 @@ from __future__ import annotations
 import logging
 
 import config
+from clients.otw_forms import MaybeCreated
 from clients.e621.client import E621Client
 from posting import e621_tags
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage
@@ -126,7 +127,7 @@ class E621Poster(PlatformPoster):
             )
         except Exception as e:
             logger.error("e621 post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e),
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated),
                               duration_seconds=self._elapsed(_t))
 
     async def edit(self, external_id: str, package: StoryUploadPackage) -> PostResult:

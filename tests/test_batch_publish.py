@@ -611,6 +611,19 @@ def test_a_version_already_on_a_site_is_skipped_but_another_version_is_not(arch,
     assert _plan([n], platforms=["ib"])["pieces"][0]["skips"][0]["reason"] == "already posted there"
 
 
+def test_a_site_that_may_have_the_piece_is_skipped(arch, ok_sites):
+    """LOSTANSWER: its last try had no clear answer, so a batch never sends a second copy."""
+    n = _piece("A")
+    conn = get_connection()
+    try:
+        posting_queries.upsert_publication(conn, n, 0, "ib", content_type="artwork", account_id=1, status="failed")
+        posting_queries.log_posting_action(conn, "ib", n, 0, "post", "unconfirmed", account_id=1, content_type="artwork")
+    finally:
+        conn.close()
+    x = _plan([n], platforms=["ib"])["pieces"][0]
+    assert not x["posts"] and "may be there already" in x["skips"][0]["reason"]
+
+
 def test_bad_renders_are_refused(arch, ok_sites):
     n = _piece("A")
     for bad, msg in (("x", "map a piece"), ({n: "sfw"}, "list of version"), ({n: ["k"] * 33}, "at most 32")):

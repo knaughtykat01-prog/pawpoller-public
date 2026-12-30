@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 
 import config
+from clients.otw_forms import create_once
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,9 @@ def _subtype(value, allowed: set, default: int) -> int:
     except (TypeError, ValueError):
         return default
     return v if v in allowed else default
+
+
+_LANDED = r"/submissions?/\d+|[?&]submitid=\d+"          # a new submission's own page, or its thumbnail step
 
 
 def _submitted_id(final_url: str, text: str) -> str:
@@ -387,13 +391,13 @@ class WeasylClient:
             files["thumbfile"] = (os.path.basename(cover_path), cover, mime)
 
         # Use a client that follows redirects for this request
-        resp = await self._http.post(
+        resp = await create_once("Weasyl", self._http.post(
             "https://www.weasyl.com/submit/literary",
             data=form_data,
             files=files,
             timeout=60.0,
             follow_redirects=True,
-        )
+        ), landed=_LANDED)
 
         final_url = str(resp.url)
         submission_id = _submitted_id(final_url, resp.text)
@@ -448,13 +452,13 @@ class WeasylClient:
             with open(thumbnail_path, "rb") as tf:  # noqa: ASYNC230
                 files["thumbfile"] = (os.path.basename(thumbnail_path), tf.read(), "image/png")
 
-        resp = await self._http.post(
+        resp = await create_once("Weasyl", self._http.post(
             "https://www.weasyl.com/submit/visual",
             data=form_data,
             files=files,
             timeout=120.0,
             follow_redirects=True,
-        )
+        ), landed=_LANDED)
 
         final_url = str(resp.url)
         submission_id = _submitted_id(final_url, resp.text)
@@ -511,13 +515,13 @@ class WeasylClient:
             files["coverfile"] = (os.path.basename(cover_path), cover, mime)
             files["thumbfile"] = (os.path.basename(cover_path), cover, mime)
 
-        resp = await self._http.post(
+        resp = await create_once("Weasyl", self._http.post(
             "https://www.weasyl.com/submit/multimedia",
             data=form_data,
             files=files,
             timeout=600.0,
             follow_redirects=True,
-        )
+        ), landed=_LANDED)
 
         final_url = str(resp.url)
         submission_id = _submitted_id(final_url, resp.text)
@@ -637,9 +641,9 @@ class WeasylClient:
     async def submit_journal(self, title: str, content: str, rating: int = 10, tags: str = "") -> dict:
         """POST /submit/journal (Markdown ``content``, ``rating`` 10/30/40, space-separated ``tags``). The API
         key header signs the form (no token field — live check 2026-10-10). → {"id", "url"}."""
-        resp = await self._http.post("https://www.weasyl.com/submit/journal",
+        resp = await create_once("Weasyl", self._http.post("https://www.weasyl.com/submit/journal",
                                      data={"title": title, "rating": str(rating), "content": content, "tags": tags},
-                                     timeout=60.0, follow_redirects=True)
+                                     timeout=60.0, follow_redirects=True), landed=r"/journal/\d+")
         final = str(resp.url)
         m = re.search(r"/journal/(\d+)", final)
         if not m:

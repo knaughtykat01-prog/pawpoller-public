@@ -49,6 +49,7 @@ import time
 from typing import Any
 
 import httpx
+from clients.otw_forms import MaybeCreated, create_once
 
 logger = logging.getLogger(__name__)
 
@@ -464,8 +465,10 @@ class FnClient:
                         "resumableRelativePath": filename,
                         "resumableTotalChunks": total_chunks,
                     }
-                    r = await up.post(upload_path, params=params, content=blob,
+                    sending = up.post(upload_path, params=params, content=blob,
                                       headers={**headers, "Content-Type": "application/octet-stream"})
+                    # the last piece is what makes the submission
+                    r = await (create_once("FurryNetwork", sending) if chunk_no == total_chunks else sending)
                     if r.status_code >= 400:
                         return {"success": False,
                                 "error": f"chunk {chunk_no}/{total_chunks} failed (HTTP {r.status_code})"}
@@ -478,7 +481,7 @@ class FnClient:
                             new_id = ""
 
         if not new_id:
-            return {"success": False, "error": "upload finished but no submission id returned"}
+            raise MaybeCreated("FurryNetwork")
 
         # PATCH the metadata onto the freshly-uploaded artwork.
         fn_tags, dropped = sanitize_tags(tags)
@@ -492,9 +495,14 @@ class FnClient:
             "rating": _RATING_TO_FN.get((rating or "general").lower(), 0),
             "status": status if status in ("draft", "unlisted", "public") else "public",
         }
-        pr = await self._http().patch(
-            f"{API_BASE}/{collection}/{new_id}", json=patch,
-            headers={**headers, "Content-Type": "application/json"})
+        try:
+            pr = await self._http().patch(
+                f"{API_BASE}/{collection}/{new_id}", json=patch,
+                headers={**headers, "Content-Type": "application/json"})
+        except httpx.RequestError as e:         # "already uploaded" stops the retry, as below
+            return {"success": False, "id": new_id,
+                    "error": f"already uploaded (id {new_id}), but FurryNetwork didn't answer when its title and tags "
+                             f"were sent ({type(e).__name__}). Look on FurryNetwork before you post it again."}
         if pr.status_code >= 400:
             # Carry FN's own words. A bare "HTTP 422" says only that some field
             # was rejected, not which — and 422 is exactly the status that comes

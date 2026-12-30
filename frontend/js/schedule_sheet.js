@@ -75,6 +75,7 @@
                     reason = st === 'no_credentials' ? 'not connected (add it in Accounts)'
                         : st === 'not_supported' ? 'post the whole story at once (use the chapter grid)'
                         : cells.some(([ch]) => pending.has(`${ch}:${p.id}`)) ? 'already scheduled'
+                        : st === 'maybe_there' ? 'may be there already: look on the site first'
                         : 'already there';
                 }
                 return { id: p.id, name: p.name, left: open.length, done: open.length ? done : 0, reason };
@@ -287,7 +288,7 @@
                         ${st.moves[s.chapter] ? `<button type="button" class="linkish" data-ss-unmove="${s.chapter}">Put back</button>` : ''}</span>` : ''}
                     </li>`).join('')}</ol>`
                     + (st.skipped && st.skipped.length ? `<p class="muted ss-note">Skipped: ${st.skipped.map(s =>
-                        `ch ${s.chapter} on ${esc(plat(s.platform).label)} (${s.reason === 'posted' ? 'already there' : s.reason === 'left out' ? 'left out by you' : 'already scheduled'})`).join(', ')}</p>` : '')
+                        `ch ${s.chapter} on ${esc(plat(s.platform).label)} (${s.reason === 'posted' ? 'already there' : s.reason === 'left out' ? 'left out by you' : s.reason === 'may be there' ? 'may be there already' : 'already scheduled'})`).join(', ')}</p>` : '')
                     + (series && !blocked() ? `<p class="ss-ok">✓ All ${st.rows} posts passed the site checks.</p>` : '');
             };
 

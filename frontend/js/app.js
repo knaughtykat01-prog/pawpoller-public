@@ -2859,8 +2859,8 @@ const App = {
 
             try {
                 await API.dashboardLogin(payload);
-                // Re-init the app — session cookie is now set
-                this.init();
+                // The session cookie is set now. Load the page again: a second init() doubles every page listener.
+                window.location.reload();
             } catch (err) {
                 let msg = err.message.replace(/^API \d+:\s*/, '');
                 try { msg = JSON.parse(msg).detail || msg; } catch {}
@@ -3349,7 +3349,7 @@ const App = {
             if (!setupDone) screen = !a.age ? 'age' : !a.timezone ? 'timezone' : !a.tech ? 'tech'
                 : !a.postybirb ? 'postybirb' : !a.twofa ? 'twofa' : '';
         }
-        if (!screen) { window.location.hash = setupDone ? '#/' : '#/setup'; this.init(); return; }
+        if (!screen) { window.location.hash = setupDone ? '#/' : '#/setup'; window.location.reload(); return; }
 
         const steps = ['account', 'legal', 'age', 'timezone', 'tech', 'postybirb', 'twofa'].filter(s => s !== 'postybirb' || screen === 'postybirb' || !(su.answered || {}).postybirb);
         const dot = steps.indexOf(screen);

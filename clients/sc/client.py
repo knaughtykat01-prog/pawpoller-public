@@ -41,6 +41,7 @@ import urllib.parse
 from typing import Any
 
 import httpx
+from clients.otw_forms import MaybeCreated, create_once
 
 logger = logging.getLogger(__name__)
 
@@ -311,7 +312,7 @@ class ScClient:
             files["track[artwork_data]"] = (os.path.basename(artwork_path), fh_art, "image/jpeg")
         try:
             async with httpx.AsyncClient(timeout=UPLOAD_TIMEOUT) as up:
-                r = await up.post(f"{API_BASE}/tracks", data=fields, files=files, headers=self._headers())
+                r = await create_once("SoundCloud", up.post(f"{API_BASE}/tracks", data=fields, files=files, headers=self._headers()))
         finally:
             fh_audio.close()
             if fh_art:
@@ -328,7 +329,7 @@ class ScClient:
             body = {}
         parsed = self.parse_track(body if isinstance(body, dict) else {})
         if not parsed["submission_id"]:
-            return {"success": False, "error": "upload finished but SoundCloud returned no track id"}
+            raise MaybeCreated("SoundCloud")
         return {"success": True, "id": parsed["submission_id"], "url": parsed["link"] or f"{SITE_BASE}/", "track": parsed}
 
     async def update_track(self, track_id: str, *, title: str | None = None, description: str | None = None,

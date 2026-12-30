@@ -67,7 +67,7 @@ def test_publishing_a_draft_uses_the_account_it_was_posted_as(api, posters):
 def test_a_refused_repeat_schedule_keeps_the_stored_comment(api, posters, monkeypatch):
     stored: list = []
     monkeypatch.setattr(editor_api, "_store_comments", lambda *a: stored.append(a))
-    body = {"platform": "sf", "chapter": 1, "scheduled_at": "2099-01-01T10:00:00Z", "comment": "first"}
+    body = {"platform": "ib", "chapter": 1, "scheduled_at": "2099-01-01T10:00:00Z", "comment": "first"}
     assert api.post("/api/editor/stories/Test_Story/schedule", json=body).status_code == 200
     r = api.post("/api/editor/stories/Test_Story/schedule", json={**body, "comment": "second"})
     assert r.status_code == 409, r.text
@@ -93,7 +93,7 @@ def test_a_chapter_past_the_end_is_refused(api, posters, chapter):
 def test_the_whole_story_and_real_chapters_still_schedule(api, posters):
     for ch in (0, 1, 2):
         r = api.post("/api/editor/stories/Test_Story/schedule",
-                     json={"platform": "sf", "chapter": ch, "scheduled_at": "2099-01-01T10:00:00Z"})
+                     json={"platform": "ib", "chapter": ch, "scheduled_at": "2099-01-01T10:00:00Z"})
         assert r.status_code == 200, (ch, r.text)
 
 

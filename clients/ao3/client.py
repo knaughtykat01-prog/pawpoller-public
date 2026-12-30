@@ -30,7 +30,7 @@ except ImportError:  # pragma: no cover - a build without it falls back (FR-003)
     AsyncCurlTransport = None
 
 import config
-from clients.otw_forms import otw_form, raise_only_rating
+from clients.otw_forms import MaybeCreated, create_once, otw_form, raise_only_rating
 
 logger = logging.getLogger(__name__)
 
@@ -417,7 +417,7 @@ class AO3Client:
                 pass
         return default
 
-    async def _post_with_retry(self, url: str, max_attempts: int = 3,
+    async def _post_with_retry(self, url: str, max_attempts: int = 3, creates: bool = False,
                                 **kwargs) -> httpx.Response:
         """POST with throttle awareness.
 
@@ -450,6 +450,8 @@ class AO3Client:
                 url, wait,
             )
             _record_throttle(wait)
+            if creates and resp.history:        # LOSTANSWER: the work was taken; only the page after it was refused
+                return resp
             raise AO3ThrottledError(wait, url)
         return resp
 
@@ -1077,7 +1079,7 @@ class AO3Client:
         body = urlencode(form_data, doseq=True)
 
         await self._polite_delay()
-        resp = await self._post_with_retry(
+        resp = await create_once("AO3", self._post_with_retry(
             f"{_BASE}/works",
             content=body,
             headers={
@@ -1085,10 +1087,12 @@ class AO3Client:
                 "Content-Type": "application/x-www-form-urlencoded",
             },
             timeout=60.0,
-        )
+            creates=True,
+        ), landed=r"/works/\d+")
 
         final_url = str(resp.url)
-        if "/works/new" in final_url or resp.status_code >= 400:
+        work_match = re.search(r'/works/(\d+)', final_url)
+        if not work_match and ("/works/new" in final_url or resp.status_code >= 400):
             errors = re.findall(r'class="error"[^>]*>(.*?)</li>', resp.text, re.DOTALL)
             err_text = "; ".join(re.sub(r'<[^>]+>', '', e).strip() for e in errors[:5])
             # A 5xx (esp. Cloudflare 502/503/520-524/525) is AO3's server/CDN being
@@ -1100,7 +1104,6 @@ class AO3Client:
                 err_text = "AO3/Cloudflare temporarily unavailable — will retry"
             raise RuntimeError(f"AO3: Work creation failed (status {resp.status_code}): {err_text or 'unknown error'}")
 
-        work_match = re.search(r'/works/(\d+)', final_url)
         if work_match:
             work_id = work_match.group(1)
             url = f"{_BASE}/works/{work_id}"
@@ -1168,6 +1171,8 @@ class AO3Client:
                 # posting/manager.py), and a busy or down AO3 is worth a retry (SECLOW4781 (3)).
                 raise RuntimeError(f"AO3 couldn't save the work just now: {err_text}")
             raise RuntimeError(f"AO3 didn't save the work: {err_text}")
+        if not err_text:                                # nothing says it was refused, and nothing says which it is
+            raise MaybeCreated("AO3")
         raise RuntimeError(
             f"AO3: Could not extract work ID from {final_url} "
             f"(status={resp.status_code}, errors={err_text or 'none found'})"

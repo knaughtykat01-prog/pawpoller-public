@@ -106,6 +106,9 @@ class StoryUploadPackage:
     # rates it. pat_pick_needed: its Patreon audience couldn't be matched, so Patreon waits for one saved on it.
     needs_rating: bool = False
     pat_pick_needed: bool = False
+    # LOSTANSWER: the site's own id for this post, from a try that got one and didn't finish. Set only by the manager,
+    # for a poster with `carries_on`: it finishes that one and never sends the file again.
+    begun: str = ""
 
 
 # Spec 087: said by every send, announce and merge of a piece marked "Needs rating". One constant: the manager's
@@ -426,6 +429,15 @@ class PlatformPoster(ABC):
     def _start_timer() -> float:
         """Start a timer. Call _elapsed(start) to get seconds elapsed."""
         return time.monotonic()
+
+    # LOSTANSWER: makes a post in two requests, and can carry on from the first one's id (`package.begun`).
+    carries_on = False
+
+    def _cant_finish(self, why: Exception, start: float) -> PostResult:
+        """The site won't finish the post it holds. It may be up already, so nothing is sent again until a person looked."""
+        return PostResult(success=False, unconfirmed=True, extra={"forget": True}, duration_seconds=self._elapsed(start),
+                          error=f"{self.platform_name} wouldn't finish the post an earlier try began ({why}). It may be there "
+                                f"already. Look on {self.platform_name} before you post it again.")
 
     @staticmethod
     def _elapsed(start: float) -> float:

@@ -36,6 +36,7 @@ from typing import Any
 import httpx
 
 import config
+from clients.otw_forms import MaybeCreated, create_once, made
 
 logger = logging.getLogger(__name__)
 
@@ -582,10 +583,10 @@ class MastClient:
         if idempotency_key:
             headers["Idempotency-Key"] = idempotency_key
         try:
-            resp = await self._http.post(
+            resp = await create_once("Mastodon", self._http.post(
                 f"{self.instance_url}/api/v1/statuses",
                 data=payload, headers=headers, timeout=60.0,
-            )
+            ))
             if resp.status_code == 403:
                 logger.error("MAST: post rejected (403) — token lacks a write scope")
                 self.last_error = ("Mastodon refused the post (403) — the access token "
@@ -599,7 +600,7 @@ class MastClient:
                 self.last_error = (f"Mastodon refused the post ({resp.status_code}): "
                                    f"{_error_text(resp)}")
                 return None
-            status = resp.json() or {}
+            status = made("Mastodon", resp, "id")
             result = {
                 "id": str(status.get("id", "")),
                 "uri": status.get("uri", "") or status.get("url", ""),
@@ -607,6 +608,8 @@ class MastClient:
             }
             logger.info("MAST: posted status %s", result["url"])
             return result
+        except MaybeCreated:
+            raise
         except Exception as e:
             logger.error("MAST: post failed: %s", e)
             self.last_error = f"Mastodon post failed: {e}"

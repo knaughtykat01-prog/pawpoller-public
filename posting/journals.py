@@ -23,6 +23,7 @@ import re
 from datetime import datetime, timezone
 
 import config
+from clients.otw_forms import MaybeCreated
 from database import accounts as accounts_db
 from database import posts_queries
 from database.db import get_connection
@@ -244,7 +245,7 @@ async def publish_journal(post: dict, platform: str, account_id: int | None, set
         result.update(success=True, external_id=str(r.get("id") or ""), external_url=r.get("url") or "")
     except Exception as e:
         logger.warning("Journal to %s failed: %s", platform, e)
-        result["error"] = str(e)
+        result.update(error=str(e), unconfirmed=isinstance(e, MaybeCreated))
     return result
 
 

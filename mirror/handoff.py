@@ -204,7 +204,8 @@ def apply_result(conn, result: dict) -> dict:
     posting_queries.log_posting_action(
         conn, platform, story_name, chapter_index,
         action=row["action"],
-        status="success" if success else "failed",
+        # LOSTANSWER: the desktop's scheduler leads a lost answer with this word, and the bell here must say to look first
+        status="success" if success else "unconfirmed" if str(result.get("error") or "").startswith("unconfirmed:") else "failed",
         account_id=account_id or 0,
         content_type=content_type,
         pub_id=pub_id,

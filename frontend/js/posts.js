@@ -596,6 +596,8 @@ window.Posts = {
     async _retry(p, site, btn) {
         if (!p) return;
         const pub = (p.publications || []).find(x => x.platform === site && x.status === 'failed') || {};
+        // LOSTANSWER: the post may be up already, so say what the site said and ask first
+        if (/it may be there/.test(pub.error || '') && !confirm(`${pub.error}\n\nPost to ${this._label(site)} again?`)) return;
         btn.disabled = true;
         try {
             const ids = pub.account_id ? { [site]: pub.account_id } : {};

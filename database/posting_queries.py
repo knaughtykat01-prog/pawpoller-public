@@ -207,6 +207,19 @@ def get_publications_with_stats(
     return enriched
 
 
+def maybe_there(conn: sqlite3.Connection, name: str, content_type: str = "story") -> set[tuple[int, str]]:
+    """(chapter, site) whose newest try at posting ended unconfirmed (LOSTANSWER), so the site may have it already.
+    A record the owner removed doesn't count."""
+    return {(r[0], r[1]) for r in conn.execute(
+        """SELECT l.chapter_index, l.platform FROM posting_log l JOIN publications p
+               ON p.content_type = ?2 AND p.story_name = ?1 AND p.chapter_index = l.chapter_index
+               AND p.platform = l.platform AND p.account_id = l.account_id AND p.status = 'failed'
+           WHERE l.status = 'unconfirmed' AND l.log_id IN (
+               SELECT MAX(log_id) FROM posting_log WHERE story_name = ?1 AND action = 'post'
+               AND COALESCE(content_type, 'story') = ?2 GROUP BY chapter_index, platform, account_id)""",
+        (name, content_type))}
+
+
 def get_publication_by_story(
     conn: sqlite3.Connection,
     story_name: str,

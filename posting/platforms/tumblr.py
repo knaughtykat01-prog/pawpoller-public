@@ -23,6 +23,7 @@ import re
 import time
 
 import config
+from clients.otw_forms import MaybeCreated
 from clients.tum.writer import TumError, TumWriter, labelled
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage, rating_rank
 
@@ -103,9 +104,6 @@ class TumblrPoster(PlatformPoster):
             async with await self._writer() as tw:
                 r = await tw.create_post(content, tags=fit_tags(package.tags), files=files,
                                          state="draft" if mature else "published", label=mature, categories=cats)
-                if not r["id"]:
-                    return PostResult(success=False, error="Tumblr didn't return a post id",
-                                      duration_seconds=self._elapsed(_t))
                 note = ""
                 if r.get("state") == "transcoding":
                     r = await self._settled(tw, r, package.title or "")
@@ -122,7 +120,7 @@ class TumblrPoster(PlatformPoster):
             return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
         except Exception as e:
             logger.error("Tumblr post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated), duration_seconds=self._elapsed(_t))
 
     SETTLE_TRIES, SETTLE_WAIT = 6, 10.0
 

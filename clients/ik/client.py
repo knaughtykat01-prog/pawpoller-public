@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 
 import config
+from clients.otw_forms import create_once, made
 
 logger = logging.getLogger(__name__)
 _API_BASE = "https://itaku.ee/api"
@@ -486,34 +487,33 @@ class IKClient:
 
         # A 500 MB video on a home uplink is minutes; the image timeout would cut it off.
         timeout = 60.0 if kind == "image" else 900.0
-        resp = await self._http.post(
+        resp = await create_once("Itaku", self._http.post(
             f"{_API_BASE}/galleries/{collection}/",
             data=data,
             files=files,
             headers=_auth_header(token),
             timeout=timeout,
-        )
+        ))
 
         if resp.status_code == 429:
             logger.warning("IK: Rate limited on upload, waiting 30s...")
             await asyncio.sleep(30)
-            resp = await self._http.post(
+            resp = await create_once("Itaku", self._http.post(
                 f"{_API_BASE}/galleries/{collection}/",
                 data=data,
                 files=files,
                 headers=_auth_header(token),
                 timeout=timeout,
-            )
+            ))
 
         if resp.status_code not in (200, 201):
             raise RuntimeError(f"IK: Upload failed — status {resp.status_code}: {resp.text[:200]}")
 
-        result = resp.json()
-        # No id → no link either (055, IKSILENT): a link to the bare gallery read as "posted"
-        # when Itaku had sent back nothing to prove it. The manager records it as unconfirmed.
-        image_id = str(result.get("id") or "") if isinstance(result, dict) else ""
-        logger.info("IK: Uploaded %s %s — %s", kind, image_id or "(no id returned)", title[:40])
-        return {"id": image_id, "url": f"{_WEB_BASE}/{web_seg}/{image_id}" if image_id else ""}
+        # No id → unconfirmed (055, IKSILENT): a link to the bare gallery read as "posted"
+        # when Itaku had sent back nothing to prove it.
+        image_id = str(made("Itaku", resp, "id")["id"])
+        logger.info("IK: Uploaded %s %s — %s", kind, image_id, title[:40])
+        return {"id": image_id, "url": f"{_WEB_BASE}/{web_seg}/{image_id}"}
 
 
     async def edit_image(
@@ -654,17 +654,16 @@ class IKClient:
             "gallery_images": gallery_images or [],
         }
 
-        resp = await self._http.post(
+        resp = await create_once("Itaku", self._http.post(
             f"{_API_BASE}/posts/",
             json=payload,
             headers=_auth_header(token),
             timeout=30.0,
-        )
+        ))
 
         if resp.status_code not in (200, 201):
             raise RuntimeError(f"IK: Post creation failed — status {resp.status_code}: {resp.text[:200]}")
 
-        result = resp.json()
-        post_id = str(result.get("id") or "") if isinstance(result, dict) else ""
-        logger.info("IK: Created post %s — %s", post_id or "(no id returned)", title[:40])
-        return {"id": post_id, "url": f"{_WEB_BASE}/post/{post_id}" if post_id else ""}
+        post_id = str(made("Itaku", resp, "id")["id"])
+        logger.info("IK: Created post %s — %s", post_id, title[:40])
+        return {"id": post_id, "url": f"{_WEB_BASE}/post/{post_id}"}

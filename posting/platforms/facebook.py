@@ -17,6 +17,7 @@ import os
 import tempfile
 
 import config
+from clients.otw_forms import MaybeCreated
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage
 
 logger = logging.getLogger(__name__)
@@ -65,14 +66,11 @@ class FacebookPoster(PlatformPoster):
                         r = await client.post_photos([path], caption)
                 except FbError as e:
                     return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
-            if r.get("id"):
-                return PostResult(success=True, external_id=r["id"], external_url=r.get("url", ""),
-                                  duration_seconds=self._elapsed(_t))
-            return PostResult(success=False, error="Facebook didn't return a post id",
+            return PostResult(success=True, external_id=r["id"], external_url=r.get("url", ""),
                               duration_seconds=self._elapsed(_t))
         except Exception as e:
             logger.error("Facebook post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated), duration_seconds=self._elapsed(_t))
         finally:
             if temp:
                 try:

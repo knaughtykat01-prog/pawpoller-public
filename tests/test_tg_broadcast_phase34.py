@@ -202,6 +202,7 @@ class TestChannelPolls:
         sent = {}
 
         class _Resp:
+            status_code = 200
             def json(self):
                 return {"ok": True, "result": {"message_id": 7}}
 

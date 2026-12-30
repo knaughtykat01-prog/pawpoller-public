@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from clients.otw_forms import MaybeCreated, create_once
 
 logger = logging.getLogger(__name__)
 
@@ -237,8 +238,8 @@ class FurbooruClient:
         blob = await asyncio.to_thread(Path(file_path).read_bytes)
         files = {"image[image]": (os.path.basename(file_path), blob)}
         try:
-            r = await self._http().post(f"{self.base_url}/api/v1/json/images",
-                                        params={"key": self.api_key}, data=data, files=files)
+            r = await create_once("Furbooru", self._http().post(f"{self.base_url}/api/v1/json/images",
+                                        params={"key": self.api_key}, data=data, files=files))
         except httpx.HTTPError as e:
             raise RuntimeError(f"Furbooru upload failed: {e}") from e
         try:
@@ -251,5 +252,5 @@ class FurbooruClient:
         img = body.get("image") or body
         iid = str(_safe_int(img.get("id")))
         if not iid or iid == "0":
-            raise RuntimeError(f"Furbooru returned no image id: {str(body)[:300]}")
+            raise MaybeCreated("Furbooru")
         return {"image_id": iid, "url": f"{self.base_url}/images/{iid}"}

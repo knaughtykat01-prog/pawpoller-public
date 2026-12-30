@@ -783,6 +783,13 @@ async def session_auth_middleware(request: Request, call_next):
     if cookie:
         payload = config.verify_session(cookie)
         if payload:
+            # SEATSAMESITE: another page under the same site (*.pawpoller.com) can send a write that carries
+            # this cookie. No header (plain http, older browsers) passes as before.
+            if (request.method not in ("GET", "HEAD", "OPTIONS")
+                    and request.headers.get("sec-fetch-site", "none").strip().lower() not in ("same-origin", "none")):
+                logger.warning("Auth: a write from another site refused (ip=%s path=%s)", client_ip, path)
+                return JSONResponse(status_code=403, content={
+                    "error": "other_site", "detail": "That request came from another web page, so PawPoller refused it."})
             # 4.67.0 (spec 033 US2): the current Terms must be accepted before anything
             # but the sign-up screens. API keys skip this (accepted on the issuing install).
             if SIGNUP_GATES and not path.startswith(_TERMS_OPEN_PREFIXES):

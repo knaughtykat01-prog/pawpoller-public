@@ -52,6 +52,7 @@ import re
 from typing import Any
 
 import httpx
+from clients.otw_forms import create_once
 
 logger = logging.getLogger(__name__)
 
@@ -430,9 +431,9 @@ class NgClient:
         if not last.get("can_publish"):
             return await fail("publish check (the project is missing something the site wants)", last)
 
-        r = await self._http().post(f"{BASE}{spec['publish'].format(id=project_id)}",
+        r = await create_once("Newgrounds", self._http().post(f"{BASE}{spec['publish'].format(id=project_id)}",
                                     data={"userkey": userkey, "submit": "1", "agree": "Y", "__ng_design": "2015"},
-                                    headers={"Referer": edit_url})
+                                    headers={"Referer": edit_url}))
         if r.status_code >= 400:
             return await fail("publish", {"_status": r.status_code, "_text": r.text[:300]})
         url = str(r.url) if r.url else f"{BASE}{spec['view'].format(id=project_id)}"

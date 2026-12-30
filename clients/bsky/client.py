@@ -23,6 +23,7 @@ import config
 from urllib.parse import quote
 
 from posting import video_media
+from clients.otw_forms import create_once, made
 
 logger = logging.getLogger(__name__)
 
@@ -630,31 +631,36 @@ class BskyClient:
 
     # -- Posting ----------------------------------------------------------------
 
-    async def _post_json(self, url: str, json_data: dict) -> dict | None:
-        """POST a JSON endpoint with auth injection and 401 auto-refresh."""
+    async def _post_json(self, url: str, json_data: dict, *, creates: bool = False) -> dict | None:
+        """POST a JSON endpoint with auth injection and 401 auto-refresh. `creates`: it makes a post, so a lost answer raises
+        MaybeCreated."""
         headers = {}
         if self._access_jwt:
             headers["Authorization"] = f"Bearer {self._access_jwt}"
+
+        def send():
+            sending = self._http.post(url, json=json_data, headers=headers)
+            return create_once("Bluesky", sending) if creates else sending
         try:
-            resp = await self._http.post(url, json=json_data, headers=headers)
+            resp = await send()
             if resp.status_code == 401:
                 logger.info("BSKY: Got 401 on POST, attempting session refresh...")
                 if await self.refresh_session():
                     headers["Authorization"] = f"Bearer {self._access_jwt}"
-                    resp = await self._http.post(url, json=json_data, headers=headers)
+                    resp = await send()
                 else:
                     logger.error("BSKY: Session refresh failed after 401")
                     return None
             if resp.status_code == 429:
                 logger.warning("BSKY: Rate limited (429) on POST, waiting 30s...")
                 await asyncio.sleep(30)
-                resp = await self._http.post(url, json=json_data, headers=headers)
+                resp = await send()
             if resp.status_code >= 400:
                 # Surface the PDS's actual reason (e.g. BlobTooLarge) — the bare
                 # httpx status is otherwise opaque.
                 logger.error("BSKY: POST %s -> %s: %s", url, resp.status_code, resp.text[:300])
             resp.raise_for_status()
-            return resp.json()
+            return made("Bluesky", resp, "uri") if creates else resp.json()
         except httpx.HTTPError as e:
             logger.error("BSKY: POST failed for %s: %s", url, e)
             return None
@@ -972,7 +978,7 @@ class BskyClient:
         }
 
         result = await self._post_json(
-            f"{_API_BASE}/com.atproto.repo.createRecord", data
+            f"{_API_BASE}/com.atproto.repo.createRecord", data, creates=True
         )
         if result and "uri" in result:
             rkey = result["uri"].rsplit("/", 1)[-1]

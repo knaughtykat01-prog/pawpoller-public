@@ -378,6 +378,7 @@ async def tg_channel_poll(body: dict):
     its own, so validating without sending is the only way to check one first.
     """
     import config
+    from clients.otw_forms import MaybeCreated
     from clients.tg.client import TgClient
     settings = config.get_settings()
     token = (settings.get("tg_bot_token") or "").strip()
@@ -405,6 +406,8 @@ async def tg_channel_poll(body: dict):
         # Every limit is checked before the request, so this is the user's input
         # being wrong rather than Telegram being unavailable.
         raise HTTPException(400, str(e))
+    except MaybeCreated as e:
+        raise HTTPException(502, str(e))
     if not result:
         raise HTTPException(502, getattr(client, "last_error", "") or
                             "Telegram refused the poll")

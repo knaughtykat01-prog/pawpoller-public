@@ -37,6 +37,7 @@ from typing import Any
 import httpx
 
 import config
+from clients.otw_forms import Refused, create_once, made
 
 logger = logging.getLogger(__name__)
 
@@ -995,19 +996,19 @@ class DAClient:
             for i, gid in enumerate(galleryids):
                 params[f"galleryids[{i}]"] = gid
 
-        resp = await self._http.post(
+        resp = await create_once("DeviantArt", self._http.post(
             "https://www.deviantart.com/api/v1/oauth2/deviation/literature/create",
             data=params,
             timeout=60.0,
-        )
+        ))
 
         if resp.status_code == 401:
             raise RuntimeError("DA: OAuth token expired or invalid (401)")
         if resp.status_code != 200:
             raise RuntimeError(f"DA: Literature create failed — {resp.status_code}: {resp.text[:200]}")
 
-        result = resp.json()
-        dev_id = result.get("deviationid", "")
+        result = made("DeviantArt", resp, "deviationid")
+        dev_id = result["deviationid"]
         logger.info("DA: Created literature deviation %s — %s", dev_id, title[:40])
         # Build the page URL from the configured account, not a hardcoded one.
         return {"deviationid": dev_id,
@@ -1142,17 +1143,18 @@ class DAClient:
         # sent — nothing here is generated.
         params["noai"] = "1" if noai else "0"
 
-        resp = await self._http.post(
+        resp = await create_once("DeviantArt", self._http.post(
             "https://www.deviantart.com/api/v1/oauth2/stash/publish",
             data=params,
             timeout=60.0,
-        )
+        ))
         if resp.status_code == 401:
             raise RuntimeError("DA: OAuth token expired or invalid (401)")
         if resp.status_code != 200:
-            raise RuntimeError(f"DA: stash/publish failed — {resp.status_code}: {resp.text[:200]}")
-        result = resp.json()
-        dev_id = result.get("deviationid", "")
+            raise (Refused if resp.status_code in (400, 404) else RuntimeError)(
+                f"DA: stash/publish failed — {resp.status_code}: {resp.text[:200]}")
+        result = made("DeviantArt", resp, "deviationid")
+        dev_id = result["deviationid"]
         url = result.get("url", "") or f"https://www.deviantart.com/deviation/{dev_id}"
         logger.info("DA: published deviation %s from stash", dev_id)
         return {"deviationid": dev_id, "url": url}
@@ -1160,9 +1162,10 @@ class DAClient:
     # ── Journals (spec 027) ────────────────────────────────────────────────
 
     async def _journal_call(self, path: str, params: dict, what: str) -> dict:
-        resp = await self._http.post(f"https://www.deviantart.com/api/v1/oauth2/{path}", data=params, timeout=60.0)
+        sending = self._http.post(f"https://www.deviantart.com/api/v1/oauth2/{path}", data=params, timeout=60.0)
+        resp = await (create_once("DeviantArt", sending) if path.endswith("/create") else sending)
         if resp.status_code == 200:
-            return resp.json()
+            return made("DeviantArt", resp, "deviationid") if path.endswith("/create") else resp.json()
         try:
             body = resp.json()
         except ValueError:

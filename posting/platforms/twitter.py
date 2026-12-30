@@ -28,6 +28,7 @@ import logging
 import os
 
 import config
+from clients.otw_forms import MaybeCreated
 from posting import announce
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage
 
@@ -179,7 +180,7 @@ class TwitterPoster(PlatformPoster):
                                           **({"tagged_user_ids": tagged} if tagged else {}))
         except Exception as e:
             logger.error("TW post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated), duration_seconds=self._elapsed(_t))
         finally:
             await client.close()
 

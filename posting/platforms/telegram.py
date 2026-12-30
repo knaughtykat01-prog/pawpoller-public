@@ -41,6 +41,7 @@ import logging
 import os
 
 import config
+from clients.otw_forms import MaybeCreated
 from posting import announce
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage
 
@@ -195,7 +196,7 @@ class TelegramPoster(PlatformPoster):
                               duration_seconds=self._elapsed(_t))
         except Exception as e:
             logger.exception("Telegram post failed")
-            return PostResult(success=False, error=str(e),
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated),
                               duration_seconds=self._elapsed(_t))
 
     async def edit(self, external_id: str, package: StoryUploadPackage) -> PostResult:

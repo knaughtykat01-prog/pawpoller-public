@@ -29,6 +29,7 @@ from __future__ import annotations
 import logging
 
 import config
+from clients.otw_forms import MaybeCreated
 from clients.fa.client import FAClient
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage
 
@@ -213,7 +214,7 @@ class FurAffinityPoster(PlatformPoster):
             )
         except Exception as e:
             logger.error("FA post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated), duration_seconds=self._elapsed(_t))
 
     async def edit(self, external_id: str, package: StoryUploadPackage) -> PostResult:
         """Edit metadata AND refresh the PDF on an existing FA submission.

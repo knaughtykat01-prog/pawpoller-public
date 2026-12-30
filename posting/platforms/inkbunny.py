@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 
 import config
+from clients.otw_forms import MaybeCreated, Refused
 from clients.ib.client import InkbunnyClient
 from database import queries
 from database.db import get_connection
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 class InkbunnyPoster(PlatformPoster):
 
     platform_id = "ib"
+    carries_on = True
     platform_name = "Inkbunny"
     supports_edit = True
     supports_file_replace = True
@@ -106,6 +108,7 @@ class InkbunnyPoster(PlatformPoster):
         draft_mode = bool(package.extra.get("draft", False))
         # Override (e.g. "yes_nowatch") wins over draft default
         explicit_visibility = package.extra.get("visibility")
+        submission_id = int(package.begun) if package.begun.isdigit() else 0
 
         try:
             client = await self._ensure_client()
@@ -125,11 +128,13 @@ class InkbunnyPoster(PlatformPoster):
             if media_kind:
                 sub_type = "3" if media_kind == "audio" else "1"
 
-            # Step 1: Upload file (+ thumbnail if available)
-            submission_id = await client.upload_submission(
-                package.file_path, submission_type=sub_type,
-                thumbnail_path=package.thumbnail_path,
-            )
+            # Step 1: Upload file (+ thumbnail if available). It stays hidden until step 3, so a try that stopped
+            # between the two carries on with the one that is there (LOSTANSWER).
+            if not submission_id:
+                submission_id = await client.upload_submission(
+                    package.file_path, submission_type=sub_type,
+                    thumbnail_path=package.thumbnail_path,
+                )
 
             # Step 2: Read story content from BBCode file for the story text field
             story_text = None
@@ -181,9 +186,13 @@ class InkbunnyPoster(PlatformPoster):
 
         except Exception as e:
             logger.error("IB post failed: %s", e, exc_info=True)
+            if package.begun and isinstance(e, Refused):
+                return self._cant_finish(e, _t)
             return PostResult(
                 success=False,
-                error=str(e),
+                external_id=str(submission_id or ""),
+                external_url=f"https://inkbunny.net/s/{submission_id}" if submission_id else "",
+                error=str(e), unconfirmed=isinstance(e, MaybeCreated),
                 duration_seconds=self._elapsed(_t),
             )
 

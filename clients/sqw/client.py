@@ -22,7 +22,7 @@ from html import unescape
 import httpx
 
 import config
-from clients.otw_forms import otw_form, raise_only_rating
+from clients.otw_forms import MaybeCreated, create_once, otw_form, raise_only_rating
 
 
 def _extract_work_form_fields(html: str) -> tuple[str, list[tuple[str, str]]]:
@@ -1224,7 +1224,7 @@ class SquidgeWorldClient:
         body = urlencode(form_data, doseq=True)
 
         await asyncio.sleep(config.SQW_REQUEST_DELAY_SECONDS)
-        resp = await self._http.post(
+        resp = await create_once("SquidgeWorld", self._http.post(
             f"{_BASE}/works",
             content=body,
             headers={
@@ -1232,11 +1232,12 @@ class SquidgeWorldClient:
                 "Content-Type": "application/x-www-form-urlencoded",
             },
             timeout=60.0,
-        )
+        ), landed=r"/works/\d+")
 
         # After preview, need to confirm by POSTing again
         final_url = str(resp.url)
-        if "/works/new" in final_url or resp.status_code >= 400:
+        work_match = re.search(r'/works/(\d+)', final_url)
+        if not work_match and ("/works/new" in final_url or resp.status_code >= 400):
             # Check for error messages
             errors = re.findall(r'class="error"[^>]*>(.*?)</li>', resp.text, re.DOTALL)
             err_text = "; ".join(re.sub(r'<[^>]+>', '', e).strip() for e in errors[:3])
@@ -1248,8 +1249,6 @@ class SquidgeWorldClient:
             # We're on the preview page, need to click Post
             pass
 
-        # Extract work ID from URL
-        work_match = re.search(r'/works/(\d+)', final_url)
         if work_match:
             work_id = work_match.group(1)
             url = f"{_BASE}/works/{work_id}"
@@ -1275,6 +1274,8 @@ class SquidgeWorldClient:
         errors = re.findall(r'class="[^"]*error[^"]*"[^>]*>(.*?)</', resp.text, re.DOTALL)
         err_text = "; ".join(re.sub(r'<[^>]+>', '', e).strip()[:200] for e in errors[:5])
 
+        if not err_text:                                # nothing says it was refused, and nothing says which it is
+            raise MaybeCreated("SquidgeWorld")
         raise RuntimeError(
             f"SqW: Could not extract work ID from {final_url} "
             f"(status={resp.status_code}, errors={err_text or 'none found'}, "

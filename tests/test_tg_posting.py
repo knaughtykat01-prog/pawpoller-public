@@ -13,6 +13,7 @@ from clients.tg.client import TgClient
 
 
 class _FakeResp:
+    status_code = 200
     def __init__(self, payload):
         self._payload = payload
 

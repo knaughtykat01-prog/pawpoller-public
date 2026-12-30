@@ -2,6 +2,17 @@
 
 Generated from the release notes: each version's plain-language summary.
 
+## [4.93.8] - 2026-12-30 - No more double posts
+
+> - When a site takes a post but never answers, PawPoller no longer sends it again by itself. It says the post may be there and asks you to look first.
+> - AO3, SquidgeWorld and SoFurry take a story as one work. A chapter schedule sent them every chapter, then the whole story again. Single chapters are now refused there.
+> - If you already have a chapter schedule for one of those three sites, its remaining posts will stop with an error. Check the site for extra copies.
+> - The chapter grid now marks a story that may already be on a site, leaves it out of "Publish all new", and asks before posting it again. An artwork batch skips such a piece too.
+> - Inkbunny and DeviantArt pictures that got stuck half way are finished on the next try, not uploaded twice.
+> - A chapter with no words is refused when you schedule it, not only when it is due.
+> - After signing in, some presses were handled twice until you reloaded the page. Fixed.
+> - PawPoller now refuses a change sent from another web page with your sign-in.
+
 ## [4.93.7] - 2026-12-27 - Fixes
 
 > - The Library's search box shows a plainer example search.
@@ -221,16 +232,3 @@ Generated from the release notes: each version's plain-language summary.
 > - The desktop app no longer lets a page use your camera, microphone or screen.
 > - Adding art from a file in the desktop app takes only a file you picked from your computer.
 > - A link in the desktop app's window can no longer start another program on your computer.
-
-## [4.88.9] - 2026-11-05 - Pen names kept apart, small safety fixes
-
-> - A piece that belongs to one pen name can no longer be posted or scheduled on another pen name's account.
-> - Your server key is never sent over plain http: pairing, Settings → Publishing and the archive uploads all refuse such an address.
-> - On a hosted seat, a mistyped size limit no longer stops moving files from uploading; the normal 20 GB applies.
-> - The Publish button on a post's board now works, and says how many sites failed if any did.
-> - Publishing a story's draft now uses the account the chapter was posted on, and a chapter number past the end is refused.
-> - The setup guide is split: one short guide for each way of installing, and one for after you install.
-> - A failed post that is tried again keeps your draft choice and pen name.
-> - DeviantArt literature no longer shows the hidden marker lines from your story file.
-> - Saving a story in the editor on Windows no longer changes the line endings of the whole file.
-> - The Instagram setup guide now goes one click at a time, and every setup guide has tick boxes that remember your place.

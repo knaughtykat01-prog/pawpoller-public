@@ -291,12 +291,12 @@ def absorb_publications(conn: sqlite3.Connection, keep: str, drop: str) -> dict:
     import sqlite3 as _sqlite3
 
     rows = conn.execute(
-        "SELECT pub_id, platform, external_id, account_id FROM publications "
+        "SELECT pub_id, platform, external_id, account_id, status FROM publications "
         "WHERE story_name = ?", (drop,)).fetchall()
     moved = members_added = blocked = 0
     for r in rows:
         ext = str(r["external_id"] or "").strip()
-        if ext:
+        if ext and r["status"] != "failed":         # an unfinished try's id is no upload
             cur = conn.execute(
                 "INSERT OR IGNORE INTO masterpiece_members "
                 "(masterpiece_name, platform, submission_id, account_id, role, linked_via) "

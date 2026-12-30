@@ -22,6 +22,7 @@ from fastapi import APIRouter, HTTPException
 
 from database.db import get_connection
 from database import inbox_queries
+from clients.otw_forms import MaybeCreated
 from polling import self_comment
 
 logger = logging.getLogger(__name__)
@@ -187,6 +188,8 @@ async def reply(body: dict):
                 "root": {"uri": meta["root_uri"], "cid": meta["root_cid"]},
                 "parent": {"uri": comment_id, "cid": meta["cid"]},
             })
+        except MaybeCreated as e:
+            raise HTTPException(502, str(e))
         finally:
             await client.close()
         ok = bool(r and r.get("uri"))
@@ -201,6 +204,8 @@ async def reply(body: dict):
         client = MastClient(instance_url=instance, access_token=token)
         try:
             r = await client.create_status(text, in_reply_to_id=comment_id)
+        except MaybeCreated as e:
+            raise HTTPException(502, str(e))
         finally:
             await client.close()
         if r is None:
@@ -245,6 +250,8 @@ async def reply(body: dict):
                           target_user=creds.get("tw_target_user", ""))
         try:
             r = await client.create_tweet(text, reply_to=comment_id)
+        except MaybeCreated as e:
+            raise HTTPException(502, str(e))
         finally:
             await client.close()
         if not (r and r.get("id")):

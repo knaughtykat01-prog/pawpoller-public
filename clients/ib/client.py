@@ -23,6 +23,7 @@ import re
 import httpx
 
 import config
+from clients.otw_forms import MaybeCreated, Refused, create_once
 from .models import (
     LoginResponse, SearchResponse, SubmissionDetail,
     FavingUsersResponse,
@@ -601,20 +602,23 @@ class InkbunnyClient:
         # 4.19.2 (MEDIATYPES phase 2): an mp4 / mp3 goes through the same field.
         # 200 MB on a home uplink is minutes; give a media file the long timeout.
         timeout = 900.0 if filename.lower().endswith((".mp4", ".mp3")) else 120.0
-        resp = await self._http.post(
+        resp = await create_once("Inkbunny", self._http.post(
             f"{config.INKBUNNY_API_BASE}/api_upload.php",
             data={"sid": self.sid, "submission_type": submission_type},
             files=files,
             timeout=timeout,
-        )
+        ))
         resp.raise_for_status()
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError as e:
+            raise MaybeCreated("Inkbunny") from e
         if "error_code" in data:
             raise RuntimeError(f"Upload failed: {data.get('error_message', data)}")
 
         submission_id = int(data.get("submission_id", 0))
         if not submission_id:
-            raise RuntimeError(f"Upload response missing submission_id: {data}")
+            raise MaybeCreated("Inkbunny")
 
         logger.info("Uploaded file to IB — submission_id=%d", submission_id)
         return submission_id
@@ -779,7 +783,10 @@ class InkbunnyClient:
             except Exception:
                 logger.debug("IB edit returned non-JSON response (%d bytes)", len(body))
             if "error_code" in result:
-                raise RuntimeError(f"Edit failed: {result.get('error_message', result)}")
+                why = str(result.get("error_message") or result)
+                # an expired session (Inkbunny's code 2) says nothing about the submission, so its id is kept
+                session = str(result["error_code"]) == "2" or "session" in why.lower()
+                raise (RuntimeError if session else Refused)(f"Edit failed: {why}")
 
         logger.info("Edited IB submission %d — fields sent: %s", submission_id,
                      [k for k in data if k not in ("sid", "submission_id")])

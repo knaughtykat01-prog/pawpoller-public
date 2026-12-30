@@ -35,6 +35,7 @@ from typing import Any
 import httpx
 
 import config
+from clients.otw_forms import create_once
 
 logger = logging.getLogger(__name__)
 
@@ -940,14 +941,14 @@ class FAClient:
         if scrap:
             finalize_data["scrap"] = "1"
 
-        resp = await client.post(
+        resp = await create_once("FurAffinity", client.post(
             f"{config.FA_BASE}/submit/finalize/",
             data=finalize_data,
             headers={
                 "Referer": f"{config.FA_BASE}/submit/upload/",
             },
             timeout=30.0,
-        )
+        ), landed=r"/view/\d+|upload-successful")
 
         final_url = str(resp.url)
         if "upload-successful" not in final_url and "/view/" not in final_url:
@@ -997,8 +998,8 @@ class FAClient:
                 "subject": subject[:60], "rating": str(rating), "message": message}
         if featured:
             data["make_featured"] = "on"
-        resp = await client.post(f"{config.FA_BASE}/controls/journal/", data=data,
-                                 headers={"Referer": page}, timeout=30.0)
+        saving = client.post(f"{config.FA_BASE}/controls/journal/", data=data, headers={"Referer": page}, timeout=30.0)
+        resp = await (saving if journal_id not in ("", "0") else create_once("FurAffinity", saving, landed=r"/journal/\d+"))
         final = str(resp.url).split("?")[0]
         m = re.search(r"/journal/(\d+)", final)
         if not m and "captcha" in resp.text.lower():

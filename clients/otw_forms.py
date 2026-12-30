@@ -12,10 +12,66 @@ from __future__ import annotations
 import re
 from html import unescape
 
+import httpx
+
 _ACTION_RE = re.compile(r'\saction="([^"]*)"', re.I)
 _MAX_TAG = 4096          # a real <form ...> tag is a few hundred characters
 # Site chrome that appears on every page: never the form a caller wants.
 _CHROME_RE = re.compile(r"/users/[^/]+/end_banner|/skins/(?:\d+/set|unset)")
+
+
+class MaybeCreated(RuntimeError):
+    """The site was sent a new work or post and never said which one it made, so it may be there (spec 142). Never tried
+    again by itself: another try could make a second one."""
+
+    def __init__(self, site: str):
+        super().__init__(f"{site} gave no clear answer after it was sent the post, so it may be there. "
+                         f"Look on {site} before you post it again.")
+
+
+class Refused(RuntimeError):
+    """The site said no to finishing a post it holds already, so its id is no use for another try (LOSTANSWER)."""
+
+
+# The answers a site's front door gives when the site behind it may have taken the request. Not 503 or 521 to 525: it
+# was turned away before that.
+_MAYBE_TAKEN = frozenset({500, 502, 504, 520, 524})
+# AO3's transport gives every timeout one class; only curl's words say it never connected.
+_CURL_UNSENT = re.compile(r"curl: \(28\) (?:Connection|Resolving) timed out")
+
+
+# The page the site sent us on to didn't come: the post itself was taken before that.
+_PAGE_AFTER_LOST = frozenset({429, 503, 521, 522, 523, 525})
+
+
+async def create_once(site: str, sending, landed: str = "") -> httpx.Response:
+    """The answer to a request that makes a work or a post, or MaybeCreated. A request that never left raises as it is.
+    *landed*: a regex for the made thing's own address; when we were sent on to one it is made, whatever that page says."""
+    try:
+        resp = await sending
+    except httpx.RequestError as e:         # the parent class: AO3's transport raises it for an empty or a partial answer
+        unsent = isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)) or _CURL_UNSENT.search(str(e))
+        followed = getattr(e, "_request", None) is not None and e.request.method == "GET"      # the page after it, so it was taken
+        if unsent and not followed:
+            raise
+        raise MaybeCreated(site) from e
+    if resp.status_code in _MAYBE_TAKEN | _PAGE_AFTER_LOST:
+        if landed and resp.history and re.search(landed, str(resp.url)):
+            return resp
+        if resp.status_code in _MAYBE_TAKEN or resp.history:
+            raise MaybeCreated(site)
+    return resp
+
+
+def made(site: str, resp, *ids: str) -> dict:
+    """The JSON of a success answer to `create_once` that names what it made in one of *ids*, or MaybeCreated."""
+    try:
+        body = resp.json()
+    except ValueError:
+        body = {}
+    if not isinstance(body, dict) or not any(body.get(k) for k in ids):
+        raise MaybeCreated(site)
+    return body
 
 
 def _forms(page: str):

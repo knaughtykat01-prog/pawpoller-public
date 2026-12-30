@@ -301,8 +301,12 @@ def plan(names: list[str], *, platforms: list[str], persona_id: int | None = Non
                     pieces.append(entry)
                     continue
             live_sites, live_pairs = _already_on(conn, name)
+            maybe = {site for _, site in posting_queries.maybe_there(conn, name, "artwork")}
             multi = len(chosen) > 1
             for plat in platforms:
+                if plat in maybe:           # the log doesn't say which version, so the whole site waits for a look
+                    entry["skips"].append({"platform": plat, "reason": "may be there already: look on the site first"})
+                    continue
                 # Automatic alone keeps the site-level rule: any version already there counts.
                 if chosen == [AUTO] and plat in live_sites:
                     entry["skips"].append({"platform": plat, "reason": "already posted there"})

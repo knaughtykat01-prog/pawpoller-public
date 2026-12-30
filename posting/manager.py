@@ -45,6 +45,8 @@ _PERMANENT_ERROR_MARKERS = (
                                          # can land before the check answers its redirect, so a retry double-posts
     "didn't save the work",              # AO3 validation (4.78.1): the same form fails the same way
     "couldn't read this work's rating",  # AO3/SqW RatingUnreadable (SEC4885 (4)): the same form reads the same way
+    "failed, partly posted:",            # the work is there without all its chapters: a person looks at it
+    "as one work, so chapter",           # LONECHAPTER: the same row is refused the same way
     "its file wasn't found",             # UPDATEFAIL: a chapter with no built file needs a rebuild, not a retry
     NEEDS_RATING.lower(),                # spec 087: only the person rating the piece fixes it
     PAT_PICK_NEEDED.lower(),             # spec 087: only an audience saved on the piece fixes it
@@ -54,6 +56,7 @@ _PERMANENT_ERROR_MARKERS = (
     "left as a draft on patreon",        # a retry would make another draft (spec 084): the owner finishes or deletes it
     "furaffinity turned the post down",  # FAFINALIZE: FA refused the form, and the same form fails the same way
     "check your furaffinity gallery before posting again",   # FAFINALIZE: it may have posted; a retry could double it
+    "gave no clear answer after it was sent the post",       # LOSTANSWER: the same, on every site and for a comment
 )
 
 
@@ -104,6 +107,52 @@ def _confirmed(result: PostResult, poster: PlatformPoster) -> PostResult:
         result.error = (f"{name} took the upload but sent back no link. "
                         f"Check your {name} gallery before posting again.")
     return result
+
+
+def _unfinished(conn, platform: str, external_id: str) -> bool:
+    """LOSTANSWER: a try to post got this id and no try ever finished it (an update that failed on a live post is not
+    that, nor is a post made outside PawPoller)."""
+    rows = [r["status"] for r in conn.execute(
+        "SELECT status FROM posting_log WHERE platform = ? AND external_id = ? AND (action = 'post' OR status = 'success')",
+        (platform, external_id))]
+    return bool(external_id and rows) and not {"success", "needs_attention"} & set(rows)
+
+
+def _is_unfinished(platform: str, external_id: str) -> bool:
+    conn = get_connection()
+    try:
+        return _unfinished(conn, platform, external_id)
+    finally:
+        conn.close()
+
+
+def _begun(package, poster: PlatformPoster, platform: str, name: str, ch_idx: int, account_id, content_type: str,
+           variant_key: str = "") -> str:
+    """LOSTANSWER: the site's id from a try at this same post that got one and didn't finish, for a poster that can finish
+    it. "" when it was ever posted, or the file isn't the one that was sent then."""
+    if not getattr(poster, "carries_on", False):
+        return ""
+    from posting.sync import hash_file
+    lib = package.extra.get("library_path") or package.file_path
+    conn = get_connection()
+    try:
+        r = conn.execute(
+            """SELECT p.external_id, p.file_hash FROM publications p WHERE p.content_type = ? AND p.story_name = ?
+               AND p.chapter_index = ? AND p.platform = ? AND p.account_id IS ? AND p.variant_key = ?
+               AND p.status = 'failed'""",
+            (content_type, name, ch_idx, platform, account_id, variant_key)).fetchone()
+        ok = r and lib and _unfinished(conn, platform, r["external_id"]) and r["file_hash"] == hash_file(lib)
+    finally:
+        conn.close()
+    return r["external_id"] if ok else ""
+
+
+def _forget_begun(conn, result: PostResult, begun: str, platform: str) -> None:
+    """The site wouldn't finish that one, so the next try, which the person asks for, starts again."""
+    if begun and result.extra.get("forget"):
+        conn.execute("UPDATE publications SET external_id = '', external_url = '' WHERE platform = ? AND external_id = ? "
+                     "AND status = 'failed'", (platform, begun))
+        conn.commit()
 
 
 def _tags_left_out(package, result: PostResult, platform: str) -> list[dict]:
@@ -257,7 +306,7 @@ def _act_settle(platform: str, results: list[dict[str, Any]]) -> None:
         # double-post: nothing on this line went live, no automatic retry is already queued,
         # and the site doesn't say it already has the upload (release review, Medium).
         safe = (not auto and not any(r.get("success") for r in rows)
-                and "already uploaded" not in str(err).lower())
+                and not any(r.get("unconfirmed") for r in rows) and "already uploaded" not in str(err).lower())
         activity.line_done(platform, False, url=url, retryable=safe,
                            error=err + (" — PawPoller will try again by itself." if auto else ""))
     elif all(r.get("skipped") for r in rows):
@@ -739,6 +788,19 @@ async def post_story(
 WORK_ORIENTED = frozenset({"ao3", "sqw", "sf"})
 
 
+def chapter_refusal(story, empties: list[int], platform: str, ch_idx: int, name: str = "") -> str | None:
+    """Why this chapter can't be posted to this site, or None. LONECHAPTER: a whole-work site's poster sends every
+    chapter whatever it was asked for, so a drip put chapters up early and then posted the work again for each one.
+    EMPTYCHAPTER: an announcement only links to the post, so it isn't refused for an empty chapter itself."""
+    whole = platform in WORK_ORIENTED
+    if whole and ch_idx > 0 and story.total_chapters > 1:
+        return (f"{name or 'This site'} takes a story as one work, so chapter {ch_idx} can't be sent by itself. "
+                f"Post the full story there instead.")
+    if platform in _ANNOUNCES_LAST:
+        return None
+    return story_reader.empty_refusal(empties, ch_idx, whole)
+
+
 async def _post_story(
     story_name: str,
     platforms: list[str],
@@ -822,9 +884,7 @@ async def _post_story(
 
             # Validate
             refusal = poster.refusal(package) if hasattr(poster, "refusal") else None   # media kind, then rating (4.21.0)
-            # EMPTYCHAPTER: an announcement only links to the post, so it isn't refused for an empty chapter itself.
-            if not refusal and platform not in _ANNOUNCES_LAST:
-                refusal = story_reader.empty_refusal(empties, ch_idx, platform in WORK_ORIENTED)
+            refusal = refusal or chapter_refusal(story, empties, platform, ch_idx, getattr(poster, "platform_name", ""))
             errors = [refusal] if refusal else poster.validate(package)
             if errors:
                 result_dict = {
@@ -843,6 +903,7 @@ async def _post_story(
 
             # Post
             activity.step(platform, "Uploading", _ch_label(ch_idx, plat_chapters))
+            package.begun = _begun(package, poster, platform, story_name, ch_idx, account_id, "story")
             result = _confirmed(await poster.post(package), poster)
 
             # Compute file hash for change detection (the library file, never a temp copy; 071)
@@ -903,6 +964,7 @@ async def _post_story(
                     word_count=package.word_count,
                     status="posted" if result.success else "failed",
                 )
+                _forget_begun(conn, result, package.begun, platform)
                 _status, _msg = _final_status(result, queued_for_desktop, gave_up)
                 if _kept and (result.success or result.unconfirmed):
                     _msg = _join_note(_msg, _kept["metadata_note"])     # the log row outlives the screen (071)
@@ -1335,6 +1397,8 @@ async def _post_artwork(artwork, artwork_name: str, platforms: list[str],
             # Post
             activity.step(platform, "Uploading",
                           ((_variant or {}).get("label") or (_variant or {}).get("key") or "") if _multi else None)
+            package.begun = _begun(package, poster, platform, artwork_name, 0, account_id, "artwork",
+                                   (_variant or {}).get("key") or "")
             result = _confirmed(await poster.post(package), poster)
 
             # Compute file hash for change detection (the image itself). The LIBRARY file, never the
@@ -1409,6 +1473,7 @@ async def _post_artwork(artwork, artwork_name: str, platforms: list[str],
                     status=("draft" if getattr(result, "needs_attention", "") else "posted") if result.success else "failed",
                 )
                 # needs_attention (4.60.0): on the site, but the owner must finish it (the bell lists it)
+                _forget_begun(conn, result, package.begun, platform)
                 _status, _msg = _final_status(result, queued_for_desktop, gave_up)
                 if _kept and (result.success or result.unconfirmed):
                     _msg = _join_note(_msg, _kept["metadata_note"])     # the log row outlives the screen (071)
@@ -1623,9 +1688,16 @@ async def _update_story(
         except ValueError as e:
             results.append(_refused(plat, e, chapter_index=ch_idx))
             continue
+        # LOSTANSWER: an update would never make it public
+        if getattr(poster, "carries_on", False) and pub["status"] == "failed" and _is_unfinished(plat, ext_id):
+            results.append(_refused(plat, ValueError("This post didn't finish. Post it again to finish it."),
+                                    chapter_index=ch_idx))
+            continue
         package = story_reader.build_package(story, ch_idx, plat)
         if extras:
             package.extra.update(extras)
+        if pub["status"] == "failed":               # its first post stopped part way: the poster checks for what is missing
+            package.extra["unfinished"] = True
         # Spec 071: cleaned whatever skip_content_refresh says: a metadata-only edit can still send the cover
         # (Weasyl's reupload_cover; impl review High). The "kept" note is only claimed when the content is re-sent.
         if run is not None:

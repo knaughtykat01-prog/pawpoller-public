@@ -24,6 +24,7 @@ from urllib.parse import urlencode
 import httpx
 
 from clients.tum.client import _API_BASE, _HEADERS, _normalise_blog, _oauth1_header
+from clients.otw_forms import MaybeCreated, create_once
 
 AUTHORIZE_URL = "https://www.tumblr.com/oauth2/authorize"
 TOKEN_URL = f"{_API_BASE}/oauth2/token"
@@ -108,7 +109,8 @@ class TumWriter:
     async def _call(self, method: str, path: str, *, query: dict | None = None, **kw) -> dict:
         url = f"{_API_BASE}{path}"
         try:
-            resp = await self._http.request(method, url, params=query, headers=self._auth(method, url, query), **kw)
+            sending = self._http.request(method, url, params=query, headers=self._auth(method, url, query), **kw)
+            resp = await (create_once("Tumblr", sending) if method == "POST" else sending)     # a new post is its one POST
         except httpx.HTTPError as e:
             raise TumError(f"Couldn't reach Tumblr: {type(e).__name__}") from e
         try:
@@ -143,6 +145,8 @@ class TumWriter:
             for fh in handles:
                 fh.close()
         pid = str(r.get("id") or r.get("id_string") or "")
+        if not pid:
+            raise MaybeCreated("Tumblr")
         return {"id": pid, "state": str(r.get("state") or state), "url": self.post_url(pid)}
 
     async def get_post(self, post_id: str) -> dict:

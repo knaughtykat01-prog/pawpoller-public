@@ -248,7 +248,7 @@ def hash_local_artworks(conn: sqlite3.Connection) -> dict:
             pubs = []
         for p in pubs:
             ext = p.get("external_id")
-            if p.get("platform") and ext:
+            if p.get("platform") and ext and p.get("status") != "failed":     # an unfinished try's id is no upload
                 store(conn, p["platform"], str(ext), ph, source="artwork")
                 hashed += 1
     conn.commit()

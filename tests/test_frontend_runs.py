@@ -784,6 +784,75 @@ def test_scheduling_a_storys_chapters_takes_few_clicks(browser, app_url, tmp_pat
         tab.close()
         config.delete_settings_keys(["posting_story_archive_path"])
 
+def test_the_drip_panel_leaves_out_sites_that_take_the_whole_story(browser, app_url, tmp_path):
+    """LONECHAPTER: AO3 was offered here, and got every chapter at once, then the whole work again per chapter."""
+    name = _sample_story(tmp_path)
+    config.save_settings({"posting_story_archive_path": str(tmp_path)})
+    tab = _Watched(browser, app_url, {"width": 1280, "height": 900})
+    page = tab.page
+    try:
+        page.evaluate("n => PublishCheck.open(n)", name)
+        page.locator("#publish-check-drip").click()
+        page.wait_for_selector("#drip-panel .drip-plat-check")
+        offered = set(page.locator("#drip-panel .drip-plat-check").evaluate_all("els => els.map(e => e.value)"))
+        assert "ib" in offered and not offered & {"ao3", "sqw", "sf"}, offered
+        assert "Not here: AO3" in page.locator("#drip-panel").inner_text()
+        assert not tab.errors, tab.errors
+    finally:
+        tab.close()
+        config.delete_settings_keys(["posting_story_archive_path"])
+
+
+def test_the_grid_asks_before_a_second_copy(browser, app_url, tmp_path):
+    """LOSTANSWER: a site that never answered may have the story, so the grid says so and asks first."""
+    from database import posting_queries as pq
+    from database.db import get_connection
+    name = _sample_story(tmp_path)
+    config.save_settings({"posting_story_archive_path": str(tmp_path)})
+    conn = get_connection()
+    try:
+        acct = conn.execute("SELECT account_id FROM accounts WHERE platform = 'ib'").fetchone()[0]
+        pq.upsert_publication(conn, name, 1, "ib", account_id=acct, status="failed")
+        pq.log_posting_action(conn, "ib", name, 1, action="post", status="unconfirmed", account_id=acct)
+    finally:
+        conn.close()
+    tab = _Watched(browser, app_url, {"width": 1280, "height": 900})
+    page, asked, sent = tab.page, [], []
+    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    page.on("request", lambda r: sent.append(r.url) if r.method == "POST" and r.url.endswith("/publish") else None)
+    try:
+        page.evaluate("n => PublishCheck.open(n)", name)
+        page.locator('[title*="May be there already"]').first.click()
+        page.locator('[data-publish-action="post"]').click()
+        page.wait_for_function("() => true")
+        assert asked and "may be there already" in asked[0] and not sent, (asked, sent)
+        assert not tab.errors, tab.errors
+    finally:
+        tab.close()
+        config.delete_settings_keys(["posting_story_archive_path"])
+
+
+def test_signing_in_does_not_double_the_page_listeners(browser, app_url):
+    """The sign-in ran App.init() a second time, so each press and each page change was handled twice."""
+    tab = _Watched(browser, app_url, {"width": 1280, "height": 900})
+    page = tab.page
+    try:
+        tab.ctx.clear_cookies()
+        page.goto(app_url + "/?signed-out=1", wait_until="networkidle")
+        page.fill("#dash-login-username", "inkwolf")
+        page.fill("#dash-login-password", "sample-password")
+        page.click("#dash-login-submit")
+        page.wait_for_selector("#dash-login-submit", state="detached")
+        page.wait_for_load_state("networkidle")
+        assert "dashboard-login" not in page.url
+        page.evaluate("() => { window.__n = 0; const r = App.route; App.route = function () { window.__n++; return r.apply(this, arguments); }; }")
+        page.evaluate("() => { location.hash = '#/library'; }")
+        page.wait_for_load_state("networkidle")
+        assert page.evaluate("window.__n") == 1
+    finally:
+        tab.close()
+
+
 def test_the_sheet_takes_a_short_gap_and_moves_one_chapter(browser, app_url, tmp_path):
     """Amendment A: "Other gap" down to minutes, and Move shifts one chapter while the rest keep theirs."""
     from database.db import get_connection

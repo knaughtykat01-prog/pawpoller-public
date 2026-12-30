@@ -29,6 +29,7 @@ import httpx
 import config
 from posting import video_media
 from clients.tw import transaction as _txn
+from clients.otw_forms import MaybeCreated, create_once
 
 logger = logging.getLogger(__name__)
 
@@ -637,12 +638,18 @@ class TWClient:
         url = f"{_BASE}/i/api/graphql/{query_id}/{op_name}"
         body = {"variables": variables, "features": features, "queryId": query_id}
         try:
-            resp = await self._http.post(url, json=body, headers=await self._write_headers("POST", url))
+            headers = await self._write_headers("POST", url)
+            resp = await create_once("X", self._http.post(url, json=body, headers=headers))      # CreateTweet is its one caller
             if resp.status_code != 200:
                 logger.error("TW: %s failed (%s): %s", op_name, resp.status_code, resp.text[:300])
                 self.last_error = _http_reason(op_name, resp)
                 return None
-            return resp.json()
+            try:
+                return resp.json()
+            except ValueError as e:
+                raise MaybeCreated("X") from e
+        except MaybeCreated:
+            raise
         except Exception as e:
             logger.error("TW: %s error: %s", op_name, e)
             self.last_error = f"{op_name} could not reach X: {e}"
@@ -831,11 +838,11 @@ class TWClient:
         self.last_error = ""
         data = await self._post_graphql(
             _GRAPHQL_CREATE_TWEET, "CreateTweet", variables, _CREATE_TWEET_FEATURES)
-        if not data:
+        if data is None:
             return None
         result = ((data.get("data", {}) or {}).get("create_tweet", {})
                   .get("tweet_results", {}).get("result", {}))
-        rest_id = result.get("rest_id", "")
+        rest_id = result.get("rest_id") or (result.get("tweet") or {}).get("rest_id", "")      # a tweet with limits is wrapped
         if not rest_id:
             # ⚠ Three different failures used to arrive here and leave as one
             # message blaming the query id and the cookies. They are
@@ -852,6 +859,11 @@ class TWClient:
             # Log the WHOLE payload: it is small, and truncating it at 300 was
             # why the first report could not be diagnosed from the log alone.
             logger.error("TW: CreateTweet created nothing: %s", data)
+            # An empty tweet_results is X's plain "nothing was made". No errors and no such field, or a result that
+            # names no tweet, says neither.
+            made_nothing = (data.get("data") or {}).get("create_tweet", {}).get("tweet_results") == {}
+            if not (made_nothing or data.get("errors") or result.get("reason")):
+                raise MaybeCreated("X")
             self.last_error = _create_tweet_reason(data, result)
             if 226 in _error_codes(data):
                 # Refused as automated WITH the header: rebuild from a fresh

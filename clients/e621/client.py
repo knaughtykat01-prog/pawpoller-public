@@ -36,6 +36,7 @@ from typing import Any
 import httpx
 
 import config
+from clients.otw_forms import create_once, made
 
 logger = logging.getLogger(__name__)
 
@@ -509,19 +510,19 @@ class E621Client:
             # uplink is minutes, so a video gets the long timeout.
             timeout = 900.0 if (files and str(mime).startswith("video/")) else 120.0
             url = f"{_API_BASE}/uploads.json"
-            resp = await self._http.post(
+            resp = await create_once("e621", self._http.post(
                 url, data=data, files=files,
                 headers=self._headers(), auth=self._auth(),
                 timeout=timeout,
-            )
+            ))
         finally:
             if fh is not None:
                 fh.close()
 
         # Success — {success, location, post_id}
         if resp.status_code == 200:
-            body = resp.json() if resp.content else {}
-            pid = _safe_int(body.get("post_id"))
+            body = made("e621", resp, "post_id")
+            pid = _safe_int(body["post_id"])
             return {
                 "success": True,
                 "post_id": str(pid) if pid else "",

@@ -18,6 +18,7 @@ window.PublishCheck = (function () {
         posted_stale: { icon: '!', cls: 'cell-posted-stale', label: 'Posted (now blocked)' },
         deleted_upstream: { icon: '⊘', cls: 'cell-deleted', label: 'Deleted on platform — re-post?' },
         ready_retry: { icon: '↻', cls: 'cell-retry', label: 'Failed prev — retry?' },
+        maybe_there: { icon: '?', cls: 'cell-retry', label: 'May be there already. Look on the site first' },
         failed_prev: { icon: '✗', cls: 'cell-blocked', label: 'Blocked + prev failed' },
         not_supported: { icon: '–', cls: 'cell-na', label: 'N/A — per-chapter only' },
         no_credentials: { icon: '🔒', cls: 'cell-no-creds', label: 'No credentials configured' },
@@ -671,7 +672,7 @@ window.PublishCheck = (function () {
         const isDrifted = cell.status === 'posted_drifted';
         const isReady = cell.status === 'ready' || cell.status === 'ready_retry'
             || cell.status === 'posted' || cell.status === 'posted_drifted'
-            || cell.status === 'deleted_upstream';
+            || cell.status === 'deleted_upstream' || cell.status === 'maybe_there';
         const canEdit = cell.supports_edit;
 
         let html = '<div class="publish-check-detail-section publish-action-panel">';
@@ -1098,12 +1099,21 @@ window.PublishCheck = (function () {
         ].join('');
     }
 
+    /** LOSTANSWER: the site may have it already, so ask before a second one. */
+    function _secondCopyOk(platId, platName, chIdx, chTitle) {
+        const row = _lastMatrixData && _lastMatrixData.matrix.find(r => r.chapter_index === chIdx);
+        if (!row || (row.cells[platId] || {}).status !== 'maybe_there') return true;
+        return confirm('The last try at ' + platName + ' got no clear answer, so "' + chTitle + '" may be there already. Look on '
+            + platName + ' first.\n\nPost it again?');
+    }
+
     async function _executeAction(action, platId, platName, chIdx, chTitle) {
         // Capture the current story NOW so we don't end up posting to or
         // reloading a different story if the user closes+reopens the modal
         // for a different story while a request is in flight.
         const storyName = _currentStory;
         if (!storyName) return;
+        if (action === 'post' && !_secondCopyOk(platId, platName, chIdx, chTitle)) return;
 
         const draftCheckbox = document.getElementById('publish-opt-draft');
         const draft = draftCheckbox ? draftCheckbox.checked : true;
@@ -1677,7 +1687,10 @@ window.PublishCheck = (function () {
             if (window.toast) window.toast.info('Drip scheduling needs a chaptered story');
             return;
         }
-        const plats = _lastMatrixData.platforms.map(p =>
+        // A site that takes the whole story as one work can't get a chapter at a time (LONECHAPTER).
+        const wholeOnly = p => (_lastMatrixData.whole_work_platforms || []).includes(p.id);
+        const left = _lastMatrixData.platforms.filter(wholeOnly).map(p => _escape(p.name));
+        const plats = _lastMatrixData.platforms.filter(p => !wholeOnly(p)).map(p =>
             '<label class="drip-plat" data-platform="' + _escape(p.id) + '" style="font-size:12px;white-space:nowrap">' +
             '<input type="checkbox" class="drip-plat-check" value="' + _escape(p.id) + '"> ' + _escape(p.name) +
             ' <span class="drip-acct-slot" data-platform="' + _escape(p.id) + '"></span></label>').join(' ');
@@ -1697,6 +1710,8 @@ window.PublishCheck = (function () {
             '<p class="muted" style="font-size:12px;margin:0 0 8px">Chapter 1 posts at the start time, then one ' +
             'chapter every N days at the same time. Every chapter is validated first; the rows land in ' +
             'Scheduled and the whole drip can be cancelled as one.</p>' +
+            (left.length ? '<p class="muted" style="font-size:12px;margin:0 0 8px">Not here: ' + left.join(', ') +
+                '. A story goes there as one work, so use the Full story row.</p>' : '') +
             '<div id="drip-persona-row" class="persona-picker persona-picker--inline" data-persona-picker hidden></div>' +
             '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px">' + plats + '</div>' +
             '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">' +
@@ -1792,6 +1807,7 @@ window.PublishCheck = (function () {
     async function _submitSchedule(action, platId, platName, chIdx, chTitle, datetimeLocalVal) {
         const storyName = _currentStory;
         if (!storyName) return;
+        if (action === 'post' && !_secondCopyOk(platId, platName, chIdx, chTitle)) return;
 
         // Spec 053: the schedule form's own choice (public unless "Save as draft" is picked).
         const vis = document.querySelector('input[name="schedule-vis"]:checked');

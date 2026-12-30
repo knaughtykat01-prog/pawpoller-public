@@ -20,6 +20,7 @@ import logging
 import os
 
 import httpx
+from clients.otw_forms import MaybeCreated, create_once
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,21 @@ class TgClient:
         self.last_error = desc or "Telegram rejected the request"
         logger.warning("Telegram API refused: %s", self.last_error)
         return None
+
+    def _sent(self, r) -> dict | None:
+        """The message a send made; None when Telegram refused it; MaybeCreated when a success names no message."""
+        try:
+            data = r.json()
+        except ValueError:
+            data = {"ok": r.status_code < 400}
+        res = self._ok(data)
+        if not (isinstance(data, dict) and data.get("ok")):
+            return None
+        first = res[0] if isinstance(res, list) and res else res       # sendMediaGroup answers with a list
+        mid = first.get("message_id") if isinstance(first, dict) else None
+        if not mid:
+            raise MaybeCreated("Telegram")
+        return {"id": str(mid), "url": self._public_url(mid)}
 
     async def get_follower_count(self) -> int | None:
         """The channel's subscriber count.
@@ -305,18 +321,14 @@ class TgClient:
         if thumb:
             files["thumbnail"] = ("thumb.jpg", open(thumb, "rb"), "image/jpeg")  # noqa: ASYNC230
         try:
-            r = await client.post(self._url("sendVideo"), data=data, files=files)
+            r = await create_once("Telegram", client.post(self._url("sendVideo"), data=data, files=files))
         finally:
             for f in files.values():
                 try:
                     f[1].close()
                 except Exception:
                     pass
-        res = self._ok(r.json())
-        if not res:
-            return None
-        mid = res.get("message_id")
-        return {"id": str(mid), "url": self._public_url(mid)}
+        return self._sent(r)
 
     async def _send_audio(self, client, caption, path, common, thumb, meta, *,
                           title="", performer="") -> dict | None:
@@ -330,18 +342,14 @@ class TgClient:
         if thumb:
             files["thumbnail"] = ("thumb.jpg", open(thumb, "rb"), "image/jpeg")  # noqa: ASYNC230
         try:
-            r = await client.post(self._url("sendAudio"), data=data, files=files)
+            r = await create_once("Telegram", client.post(self._url("sendAudio"), data=data, files=files))
         finally:
             for f in files.values():
                 try:
                     f[1].close()
                 except Exception:
                     pass
-        res = self._ok(r.json())
-        if not res:
-            return None
-        mid = res.get("message_id")
-        return {"id": str(mid), "url": self._public_url(mid)}
+        return self._sent(r)
 
     # sendPoll's own limits, enforced here rather than discovered as a 400.
     POLL_QUESTION_LIMIT = 300
@@ -421,30 +429,23 @@ class TgClient:
                                                  if k != "chat_id"}}
         try:
             async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
-                r = await client.post(self._url("sendPoll"), data=data)
-                res = self._ok(r.json())
-                if not res:
-                    return None
-                mid = res.get("message_id")
-                if pin:
-                    await self._pin(client, mid)
-                return {"id": str(mid), "url": self._public_url(mid)}
+                r = await create_once("Telegram", client.post(self._url("sendPoll"), data=data))
+                res = self._sent(r)
+                if res and pin:
+                    await self._pin(client, res["id"])
+                return res
         except httpx.HTTPError as e:
             logger.warning("Telegram poll failed (%s)", e)
             raise
 
     async def _send_message(self, client, text, common=None, preview=True) -> dict | None:
-        r = await client.post(self._url("sendMessage"), data={
+        r = await create_once("Telegram", client.post(self._url("sendMessage"), data={
             "chat_id": self.channel,
             "text": (text or "")[:MESSAGE_LIMIT],
             "disable_web_page_preview": "false" if preview else "true",
             **(common or {}),
-        })
-        res = self._ok(r.json())
-        if not res:
-            return None
-        mid = res.get("message_id")
-        return {"id": str(mid), "url": self._public_url(mid)}
+        }))
+        return self._sent(r)
 
     async def _send_photo(self, client, caption, path, spoiler, common=None) -> dict | None:
         with open(path, "rb") as fh:  # noqa: ASYNC230
@@ -452,13 +453,9 @@ class TgClient:
                     **(common or {})}
             if spoiler:
                 data["has_spoiler"] = "true"
-            r = await client.post(self._url("sendPhoto"), data=data,
-                                  files={"photo": (os.path.basename(path), fh)})
-        res = self._ok(r.json())
-        if not res:
-            return None
-        mid = res.get("message_id")
-        return {"id": str(mid), "url": self._public_url(mid)}
+            r = await create_once("Telegram", client.post(self._url("sendPhoto"), data=data,
+                                  files={"photo": (os.path.basename(path), fh)}))
+        return self._sent(r)
 
     async def _send_document(self, client, caption, path, common=None, thumb=None) -> dict | None:
         """Send the ORIGINAL file, uncompressed.
@@ -482,15 +479,11 @@ class TgClient:
             if th:
                 files["thumbnail"] = ("thumb.jpg", th, "image/jpeg")
             try:
-                r = await client.post(self._url("sendDocument"), data=data, files=files)
+                r = await create_once("Telegram", client.post(self._url("sendDocument"), data=data, files=files))
             finally:
                 if th:
                     th.close()
-        res = self._ok(r.json())
-        if not res:
-            return None
-        mid = res.get("message_id")
-        return {"id": str(mid), "url": self._public_url(mid)}
+        return self._sent(r)
 
     async def _pin(self, client, message_id) -> bool:
         """Pin a message. Never raises — a post that succeeded must not be
@@ -523,24 +516,18 @@ class TgClient:
             media.append(item)
             files[key] = (os.path.basename(p), open(p, "rb"))  # noqa: ASYNC230
         try:
-            r = await client.post(self._url("sendMediaGroup"),
+            r = await create_once("Telegram", client.post(self._url("sendMediaGroup"),
                                   data={"chat_id": self.channel,
                                         "media": _json.dumps(media),
                                         **(common or {})},
-                                  files=files)
+                                  files=files))
         finally:
             for _, fh in files.values():
                 try:
                     fh.close()
                 except Exception:
                     pass
-        res = self._ok(r.json())
-        if not res:
-            return None
-        # sendMediaGroup returns a list of messages; key off the first.
-        first = res[0] if isinstance(res, list) and res else {}
-        mid = first.get("message_id")
-        return {"id": str(mid), "url": self._public_url(mid)}
+        return self._sent(r)
 
     async def validate(self) -> str | None:
         """Confirm the token + channel work: getChat on the channel. Returns an

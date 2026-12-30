@@ -31,6 +31,7 @@ import logging
 import os
 
 import config
+from clients.otw_forms import MaybeCreated
 from clients.fbr.client import FurbooruClient
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage, rating_rank
 
@@ -91,7 +92,7 @@ class FurbooruPoster(PlatformPoster):
                               external_url=result["url"], duration_seconds=self._elapsed(_t))
         except Exception as e:
             logger.error("Furbooru post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated), duration_seconds=self._elapsed(_t))
 
     async def edit(self, external_id: str, package: StoryUploadPackage) -> PostResult:
         return PostResult(success=False, external_id=external_id,

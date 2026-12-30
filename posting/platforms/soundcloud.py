@@ -24,6 +24,7 @@ import logging
 import os
 
 import config
+from clients.otw_forms import MaybeCreated
 from clients.sc.client import ACCEPTED_AUDIO, ScClient
 from posting import poster_fit
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage
@@ -113,7 +114,7 @@ class SoundCloudPoster(PlatformPoster):
         except Exception as e:
             self._persist_tokens()
             logger.error("SoundCloud post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated), duration_seconds=self._elapsed(_t))
         finally:
             if cover:
                 try:

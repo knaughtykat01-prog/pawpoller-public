@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from clients.otw_forms import MaybeCreated, create_once
 
 logger = logging.getLogger(__name__)
 
@@ -89,9 +90,10 @@ class FbClient:
 
     # -- plumbing -------------------------------------------------------------
 
-    async def _call(self, method: str, url: str, **kw) -> dict:
+    async def _call(self, method: str, url: str, *, creates: bool = False, **kw) -> dict:
         try:
-            resp = await self._http.request(method, url, **kw)
+            sending = self._http.request(method, url, **kw)
+            resp = await (create_once("Facebook", sending) if creates else sending)
         except httpx.HTTPError as e:
             raise FbError(f"Couldn't reach Facebook: {e}") from e
         try:
@@ -102,6 +104,8 @@ class FbClient:
             text = plain_error(resp.status_code, body)
             logger.warning("FB: %s %s -> %s: %s", method, url.split("?")[0], resp.status_code, text)
             raise FbError(text)
+        if creates and not (isinstance(body, dict) and (body.get("id") or body.get("post_id"))):
+            raise MaybeCreated("Facebook")
         return body if isinstance(body, (dict, list)) else {}   # a batch call answers with a list
 
     def _tok(self, data: dict | None = None) -> dict:
@@ -169,7 +173,7 @@ class FbClient:
         data = {"message": message}
         if link:
             data["link"] = link
-        body = await self._call("POST", f"{_GRAPH}/{self.page_id}/feed", data=self._tok(data))
+        body = await self._call("POST", f"{_GRAPH}/{self.page_id}/feed", creates=True, data=self._tok(data))
         pid = str(body.get("id") or "")
         return {"id": pid, "url": await self.permalink(pid)}
 
@@ -180,7 +184,7 @@ class FbClient:
         data = self._tok({"published": "true" if published else "false"})
         if caption and published:
             data["caption"] = caption
-        return await self._call("POST", f"{_GRAPH}/{self.page_id}/photos", data=data, files=files)
+        return await self._call("POST", f"{_GRAPH}/{self.page_id}/photos", creates=published, data=data, files=files)
 
     async def post_photos(self, paths: list[str], caption: str) -> dict:
         """One photo → a photo post. Several → each uploaded unpublished, then one feed
@@ -199,7 +203,7 @@ class FbClient:
         data = {"message": caption}
         for i, mid in enumerate(media):
             data[f"attached_media[{i}]"] = json.dumps({"media_fbid": mid})
-        body = await self._call("POST", f"{_GRAPH}/{self.page_id}/feed", data=self._tok(data))
+        body = await self._call("POST", f"{_GRAPH}/{self.page_id}/feed", creates=True, data=self._tok(data))
         pid = str(body.get("id") or "")
         return {"id": pid, "url": await self.permalink(pid)}
 
@@ -210,7 +214,7 @@ class FbClient:
         data = self._tok({"description": description})
         if title:
             data["title"] = title
-        body = await self._call("POST", f"{_GRAPH_VIDEO}/{self.page_id}/videos", data=data, files=files)
+        body = await self._call("POST", f"{_GRAPH_VIDEO}/{self.page_id}/videos", creates=True, data=data, files=files)
         vid = str(body.get("id") or "")
         return {"id": vid, "url": f"https://www.facebook.com/{self.page_id}/videos/{vid}" if vid else ""}
 

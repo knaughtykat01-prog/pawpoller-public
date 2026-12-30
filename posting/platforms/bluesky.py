@@ -22,6 +22,7 @@ import logging
 import os
 
 import config
+from clients.otw_forms import MaybeCreated
 from clients.bsky.client import BskyClient
 from posting import announce
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage
@@ -152,7 +153,7 @@ class BlueskyPoster(PlatformPoster):
             logger.error("BSKY post failed: %s", e, exc_info=True)
             return PostResult(
                 success=False,
-                error=str(e),
+                error=str(e), unconfirmed=isinstance(e, MaybeCreated),
                 duration_seconds=self._elapsed(_t),
             )
 

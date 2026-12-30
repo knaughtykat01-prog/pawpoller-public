@@ -39,8 +39,8 @@ import re
 
 import config
 from posting import story_reader
-from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage, naming_chapter
-from clients.otw_forms import to_otw_rating
+from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage, naming_chapter, partly_posted
+from clients.otw_forms import MaybeCreated, to_otw_rating
 from clients.sqw.client import SquidgeWorldClient
 
 logger = logging.getLogger(__name__)
@@ -319,6 +319,7 @@ class SquidgeWorldPoster(PlatformPoster):
                     )
                 raise RuntimeError(msg)
 
+        work_id, work_url, missing = "", "", []
         try:
             client = await self._ensure_client()
             story = story_reader.load_story(package.story_name)
@@ -377,6 +378,8 @@ class SquidgeWorldPoster(PlatformPoster):
                 work_skin_id=skin_id,
             )
             work_id = create_result["work_id"]
+            work_url = create_result.get("url", f"https://squidgeworld.org/works/{work_id}")
+            missing = sorted(c.index for c in story.chapters if c.index > 1)
             logger.info("SqW: Created work %s for %s", work_id, story.name)
 
             # SAFETY: verify the new work is in drafts
@@ -403,6 +406,7 @@ class SquidgeWorldPoster(PlatformPoster):
                     "SqW: Added chapter %d to %s (work_id=%s)",
                     ch.index, story.name, work_id,
                 )
+                missing.remove(ch.index)
                 # SAFETY: verify still draft after each chapter
                 await _verify_still_draft(client, work_id, f"create_chapter ch{ch.index}")
 
@@ -410,12 +414,15 @@ class SquidgeWorldPoster(PlatformPoster):
                 success=True,
                 extra={"rating_sent": rating},
                 external_id=work_id,
-                external_url=create_result.get("url", f"https://squidgeworld.org/works/{work_id}"),
+                external_url=work_url,
                 duration_seconds=self._elapsed(_t),
             )
         except Exception as e:
             logger.error("SqW post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
+            if work_id and "SAFETY ABORT" not in str(e):         # LOSTANSWER: the work is there, so a retry would make a second
+                return PostResult(success=False, unconfirmed=True, external_id=work_id, external_url=work_url,
+                                  error=partly_posted("SquidgeWorld", missing), duration_seconds=self._elapsed(_t))
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated), duration_seconds=self._elapsed(_t))
 
     async def edit(self, external_id: str, package: StoryUploadPackage) -> PostResult:
         """Edit an existing SquidgeWorld work — metadata and all chapters.
@@ -523,6 +530,11 @@ class SquidgeWorldPoster(PlatformPoster):
                                 "SqW: Retitled chapter %s -> %r (metadata-only)",
                                 sqw_ch["chapter_id"], new_title,
                             )
+                if package.extra.get("unfinished"):
+                    here = {c["index"] for c in await client.get_chapter_ids(external_id)}
+                    missing = sorted(c.index for c in story.chapters if c.index > 1 and c.index not in here)
+                    if missing:
+                        raise RuntimeError(partly_posted("SquidgeWorld", missing))
                 logger.info(
                     "SqW: Metadata-only edit complete for %s (body content preserved)",
                     external_id,
@@ -558,6 +570,21 @@ class SquidgeWorldPoster(PlatformPoster):
                         raise RuntimeError("its file wasn't found")
                     await client.edit_chapter(external_id, ch_id, content=content)
                 updated += 1
+
+            if package.extra.get("unfinished"):
+                here = {c["index"] for c in sqw_chapters}
+                absent = sorted((c for c in story.chapters if c.index > 1 and c.index not in here), key=lambda c: c.index)
+                if absent and not was_draft:        # adding one here would publish it, so that is a person's choice
+                    raise RuntimeError(partly_posted("SquidgeWorld", [c.index for c in absent]))
+                for ch in absent:
+                    with naming_chapter(ch.index):
+                        content = self._read_chapter_content(story, ch.index)
+                        if not content:
+                            raise RuntimeError("its file wasn't found")
+                        await client.create_chapter(external_id, title=_strip_chapter_prefix(ch.title), content=content,
+                                                    position=ch.index, publish=False)
+                if absent and not await client.is_work_in_drafts(external_id):
+                    raise RuntimeError(f"SqW: SAFETY ABORT: adding chapters to work {external_id} took it out of your drafts")
 
             logger.info("SqW: Updated %d/%d chapters of %s", updated, len(sqw_chapters), external_id)
 

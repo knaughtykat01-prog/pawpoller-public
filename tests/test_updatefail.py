@@ -487,3 +487,63 @@ def test_ao3_first_post_missing_part_is_failed_partly_posted(story, poster_for, 
     assert not r.success and r.unconfirmed, "failed, and never retried: a retry would post a second copy"
     assert (r.external_id, r.external_url) == ("777", "https://archiveofourown.org/works/777")
     assert r.error == f"Failed, partly posted: AO3 has the work, but {gap}. Its link is kept, so check it on AO3."
+
+
+# ── 4.93.8: a SquidgeWorld work whose first post stopped part way ──────────
+
+def _half_posted(draft):
+    client = Stand(count=1)                      # chapters 2 and 3 never went up
+
+    async def drafts(work):
+        return draft
+
+    async def published(work):
+        return not draft
+    client.is_work_in_drafts, client.is_work_published = drafts, published
+    return client
+
+
+def test_sqw_update_adds_the_chapters_a_draft_is_missing(story, poster_for):
+    client = _half_posted(draft=True)
+    result = _edit(poster_for("sqw", client), "sqw", unfinished=True)
+    assert result.success and client.writes == [("edit", "100"), ("create", "2"), ("create", "3")]
+
+
+@pytest.mark.parametrize("draft, extra", [(False, {}), (False, {"skip_content_refresh": True}),
+                                          (True, {"skip_content_refresh": True})])
+def test_sqw_update_never_calls_a_half_posted_work_done(story, poster_for, draft, extra):
+    client = _half_posted(draft)
+    result = _edit(poster_for("sqw", client), "sqw", unfinished=True, **extra)
+    assert not result.success and "chapters 2 and 3 didn't go up" in result.error
+    assert manager.is_permanent_error(result.error)               # so no retry is queued
+    assert not [w for w in client.writes if w[0] == "create"]
+
+
+def test_sqw_update_of_a_finished_work_is_as_before(story, poster_for):
+    client = _half_posted(draft=False)
+    assert _edit(poster_for("sqw", client), "sqw").success and client.writes == [("edit", "100")]
+
+
+def test_the_manager_says_when_the_first_post_did_not_finish(story, monkeypatch):
+    seen = []
+
+    class Poster:
+        supports_edit, requires_mode, platform_id = True, "any", "sqw"
+
+        async def edit(self, ext, package):
+            seen.append(package.extra.get("unfinished"))
+            return PostResult(success=True, external_id=ext)
+
+        async def _rate_limit(self):
+            pass
+    monkeypatch.setattr(manager, "_get_poster", lambda *a: Poster())
+    monkeypatch.setattr(story_reader, "empty_chapters", lambda s: [])
+    monkeypatch.setattr(story_reader, "build_package", lambda s, ch, plat: _package("sqw"))
+    conn = get_connection()
+    try:
+        for status in ("failed", "posted"):
+            pq.upsert_publication(conn, STORY, 0, "sqw", account_id=1, external_id=WORK, status=status)
+            asyncio.run(manager.update_story(STORY, ["sqw"]))
+    finally:
+        conn.close()
+    assert seen == [True, None]

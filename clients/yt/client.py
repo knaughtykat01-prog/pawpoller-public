@@ -45,6 +45,7 @@ import urllib.parse
 from typing import Any
 
 import httpx
+from clients.otw_forms import MaybeCreated, create_once
 
 logger = logging.getLogger(__name__)
 
@@ -330,9 +331,11 @@ class YtClient:
                 while offset < size:
                     blob = fh.read(CHUNK)
                     end = offset + len(blob) - 1
-                    pr = await up.put(session, content=blob,
-                                      headers={"Authorization": f"Bearer {self.access_token}", "Content-Type": mime,
-                                               "Content-Range": f"bytes {offset}-{end}/{size}"})
+                    sending = up.put(session, content=blob,
+                                     headers={"Authorization": f"Bearer {self.access_token}", "Content-Type": mime,
+                                              "Content-Range": f"bytes {offset}-{end}/{size}"})
+                    # the last piece is what makes the video
+                    pr = await (create_once("YouTube", sending) if end + 1 >= size else sending)
                     if pr.status_code == 308:
                         rng = pr.headers.get("range", "")
                         offset = int(rng.rsplit("-", 1)[-1]) + 1 if rng else end + 1
@@ -349,7 +352,7 @@ class YtClient:
                                                        f"{_api_error(pr)}"}
         vid = body.get("id", "")
         if not vid:
-            return {"success": False, "error": "upload finished but YouTube returned no video id"}
+            raise MaybeCreated("YouTube")
         parsed = self.parse_video(body)
         return {"success": True, "id": vid, "url": parsed["link"], "privacy": parsed["privacy"] or meta["status"]["privacyStatus"]}
 

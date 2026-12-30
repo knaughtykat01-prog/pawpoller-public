@@ -43,6 +43,7 @@ import re
 
 import config
 from posting import story_reader
+from clients.otw_forms import MaybeCreated
 from posting.platforms.base import PlatformPoster, PostResult, StoryUploadPackage, naming_chapter, partly_posted
 from clients.sf.client import SoFurryClient
 
@@ -404,7 +405,7 @@ class SoFurryPoster(PlatformPoster):
             )
         except Exception as e:
             logger.error("SF post failed: %s", e, exc_info=True)
-            return PostResult(success=False, error=str(e), duration_seconds=self._elapsed(_t))
+            return PostResult(success=False, error=str(e), unconfirmed=isinstance(e, MaybeCreated), duration_seconds=self._elapsed(_t))
         finally:
             self._cleanup_tmp_files()
 

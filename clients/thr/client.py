@@ -28,6 +28,7 @@ import httpx
 
 import config
 from clients.meta_graph import graph_4xx_message, numeric_id
+from clients.otw_forms import MaybeCreated, create_once, made
 
 logger = logging.getLogger(__name__)
 
@@ -271,11 +272,14 @@ class ThrClient:
         payload = dict(data)
         payload["access_token"] = self.access_token
         try:
-            resp = await self._http.post(url, data=payload)
+            sending = self._http.post(url, data=payload)
+            resp = await (create_once("Threads", sending) if url.endswith("/threads_publish") else sending)
             if resp.status_code not in (200, 201):
                 logger.error("THR: post failed (%s): %s", resp.status_code, resp.text[:300])
                 return None
-            return resp.json()
+            return made("Threads", resp, "id") if url.endswith("/threads_publish") else resp.json()
+        except MaybeCreated:
+            raise
         except Exception as e:
             logger.error("THR: post error for %s: %s", url, e)
             return None
@@ -311,13 +315,16 @@ class ThrClient:
     async def _post_strict(self, url: str, data: dict) -> dict:
         """POST that raises ThrError with Threads' own reason (spec 030) instead of returning None."""
         try:
-            resp = await self._http.post(url, data={**data, "access_token": self.access_token})
+            sending = self._http.post(url, data={**data, "access_token": self.access_token})
+            resp = await (create_once("Threads", sending) if url.endswith("/threads_publish") else sending)
         except httpx.HTTPError as e:
             raise ThrError(f"Couldn't reach Threads: {type(e).__name__}") from e
         try:
             body = resp.json() if resp.content else {}
         except ValueError:
             body = {}
+        if resp.status_code in (200, 201) and url.endswith("/threads_publish"):
+            return made("Threads", resp, "id")
         if resp.status_code not in (200, 201) or not isinstance(body, dict) or not body.get("id"):
             logger.error("THR: post failed (%s): %s", resp.status_code, resp.text[:300])
             raise plain_error(resp.status_code, body)
