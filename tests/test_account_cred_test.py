@@ -145,7 +145,7 @@ def test_fn_rotation_is_persisted(monkeypatch):
     _patch(monkeypatch, "clients.fn.client", FnClient)
     saved = {}
     monkeypatch.setattr("config.account_setting_key", lambda aid, key, is_default: f"{aid}:{key}")
-    monkeypatch.setattr("config.save_settings", lambda upd: saved.update(upd))
+    monkeypatch.setattr("config.save_settings", lambda upd, **k: saved.update(upd))
     v = _probe("fn", {"fn_username": "u", "fn_refresh_token": "old"}, account_id=3)
     assert v["status"] == "ok"
     assert saved.get("3:fn_refresh_token") == "rotated-fn", "a successful fn test must persist the rotated token"

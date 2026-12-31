@@ -102,7 +102,7 @@ def _persist_tokens(client: ScClient, account_id: int, is_default: bool) -> None
         return
     upd = {config.account_setting_key(account_id, k, is_default): v for k, v in token_updates(client).items()}
     try:
-        config.save_settings(upd)
+        config.save_settings(upd, renewed=True)
         client.tokens_changed = False
     except Exception:
         logger.debug("sc token persist failed", exc_info=True)

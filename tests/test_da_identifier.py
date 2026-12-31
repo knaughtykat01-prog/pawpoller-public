@@ -33,8 +33,8 @@ import pytest
 from database import masterpiece_queries as mq
 from database.db import _da_int_id, _da_rekey, get_connection
 
-GUID = "3D63F235-A433-129F-A5A2-DD0BCCD53BEC"
-URL = "https://www.deviantart.com/someone/art/Sitting-Serious-1371636392"
+GUID = "00000000-0000-4000-8000-000000000001"
+URL = "https://www.deviantart.com/someone/art/Sample-Piece-1000000001"
 
 
 # ── the id that gets stored ──────────────────────────────────────────
@@ -84,7 +84,7 @@ def _package(tmp_path):
     f.write_text("body", encoding="utf-8")
     return StoryUploadPackage(
         platform="da", story_name="Sample_Story", chapter_index=0, chapter_title="",
-        title="Sitting Serious", description="d", tags=["a"], rating="general",
+        title="Sample Piece", description="d", tags=["a"], rating="general",
         file_path=str(f), file_type="txt",
     )
 
@@ -94,7 +94,7 @@ def test_post_stores_the_integer_from_the_url_not_the_guid(tmp_path):
     c = _FakeClient(create={"deviationid": GUID, "url": URL})
     r = asyncio.run(_poster(c).post(_package(tmp_path)))
     assert r.success
-    assert r.external_id == "1371636392", \
+    assert r.external_id == "1000000001", \
         f"stored {r.external_id!r} — anything non-numeric matches no da_submissions row"
     assert r.external_url == URL
 
@@ -127,12 +127,12 @@ def test_edit_converts_the_integer_to_the_guid_the_api_wants(tmp_path):
     `/deviation/literature/update/{id}` takes the GUID. Without this the fix
     would trade a linking bug for a broken edit."""
     c = _FakeClient(update={"url": URL})
-    c._gallery_cache[1371636392] = {"uuid": GUID, "url": URL}
-    r = asyncio.run(_poster(c).edit("1371636392", _package(tmp_path)))
+    c._gallery_cache[1000000001] = {"uuid": GUID, "url": URL}
+    r = asyncio.run(_poster(c).edit("1000000001", _package(tmp_path)))
     assert r.success
     assert c.updated_with == [GUID], \
         f"the update endpoint was called with {c.updated_with!r}, not the GUID"
-    assert r.external_id == "1371636392", "the stored id must stay the integer"
+    assert r.external_id == "1000000001", "the stored id must stay the integer"
 
 
 def test_a_legacy_guid_row_still_edits(tmp_path):
@@ -169,13 +169,13 @@ def test_edit_no_longer_invents_a_url_that_was_never_valid():
     404."""
     from posting.platforms.deviantart import DeviantArtPoster
     c = _FakeClient()
-    assert DeviantArtPoster._deviation_url(c, {"url": URL}, "1371636392") == URL
+    assert DeviantArtPoster._deviation_url(c, {"url": URL}, "1000000001") == URL
 
-    c._gallery_cache[1371636392] = {"uuid": GUID, "url": URL}
-    assert DeviantArtPoster._deviation_url(c, {}, "1371636392") == URL, \
+    c._gallery_cache[1000000001] = {"uuid": GUID, "url": URL}
+    assert DeviantArtPoster._deviation_url(c, {}, "1000000001") == URL, \
         "should fall back to the cached URL before giving up"
 
-    assert DeviantArtPoster._deviation_url(_FakeClient(), {}, "1371636392") == "", \
+    assert DeviantArtPoster._deviation_url(_FakeClient(), {}, "1000000001") == "", \
         "an unknown URL must be empty — manager.update_story reads that as 'keep what is stored'"
 
 
@@ -187,16 +187,16 @@ def _seed_da(conn):
     conn.executescript("""
         INSERT INTO publications (story_name, chapter_index, platform, external_id,
                                   external_url, status, account_id, content_type)
-        VALUES ('Sitting_Serious', 0, 'da', '3D63F235-A433-129F-A5A2-DD0BCCD53BEC',
-                'https://www.deviantart.com/u/art/Sitting-Serious-1371636392',
+        VALUES ('Sample_Piece', 0, 'da', '00000000-0000-4000-8000-000000000001',
+                'https://www.deviantart.com/u/art/Sample-Piece-1000000001',
                 'posted', 1, 'artwork'),
-               ('Perched', 0, 'da', '31EE55E9-F4E2-59BF-5E47-0083B85C9598',
-                'https://www.deviantart.com/u/art/Perched-1372058511',
+               ('Other_Piece', 0, 'da', '00000000-0000-4000-8000-000000000002',
+                'https://www.deviantart.com/u/art/Other_Piece-1000000002',
                 'posted', 1, 'artwork');
         INSERT INTO masterpiece_members (masterpiece_name, platform, submission_id, linked_via)
-        VALUES ('Sitting_Serious', 'da', '3D63F235-A433-129F-A5A2-DD0BCCD53BEC', 'publication'),
-               ('Perched', 'da', '1372058511', 'merge'),
-               ('Perched', 'da', '31EE55E9-F4E2-59BF-5E47-0083B85C9598', 'publication');
+        VALUES ('Sample_Piece', 'da', '00000000-0000-4000-8000-000000000001', 'publication'),
+               ('Other_Piece', 'da', '1000000002', 'merge'),
+               ('Other_Piece', 'da', '00000000-0000-4000-8000-000000000002', 'publication');
     """)
     conn.commit()
 
@@ -214,14 +214,14 @@ def test_the_repair_rekeys_publications_and_members():
         conn.commit()
         ids = {r[0]: r[1] for r in conn.execute(
             "SELECT story_name, external_id FROM publications WHERE platform='da'")}
-        assert ids == {"Sitting_Serious": "1371636392", "Perched": "1372058511"}
-        assert ("Sitting_Serious", "1371636392") in _members(conn)
+        assert ids == {"Sample_Piece": "1000000001", "Other_Piece": "1000000002"}
+        assert ("Sample_Piece", "1000000001") in _members(conn)
     finally:
         conn.close()
 
 
 def test_a_duplicate_member_is_dropped_not_collided():
-    """`Perched` already had the right integer member from a phash merge. An
+    """`Other_Piece` already had the right integer member from a phash merge. An
     UPDATE would hit the primary key; the GUID row is deleted instead, which is
     also the honest statement — that member was never real."""
     conn = get_connection()
@@ -229,8 +229,8 @@ def test_a_duplicate_member_is_dropped_not_collided():
         _seed_da(conn)
         _da_rekey(conn)
         conn.commit()
-        perched = {sid for name, sid in _members(conn) if name == "Perched"}
-        assert perched == {"1372058511"}, f"expected exactly one member, got {perched}"
+        other_piece = {sid for name, sid in _members(conn) if name == "Other_Piece"}
+        assert other_piece == {"1000000002"}, f"expected exactly one member, got {other_piece}"
     finally:
         conn.close()
 

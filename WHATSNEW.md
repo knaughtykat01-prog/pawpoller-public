@@ -2,6 +2,24 @@
 
 Generated from the release notes: each version's plain-language summary.
 
+## [4.93.9] - 2026-12-30 - Small fixes from the list
+
+> - A chapter you rename in the story's text now posts under its new name, unless you typed a title for it yourself.
+> - Post to sites tells you when the chapter list and the story's text no longer have the same number of chapters.
+> - SquidgeWorld refuses a story when a chapter has no file, instead of posting it with a chapter missing.
+> - An old copy of a chapter file no longer goes out in place of the current one.
+> - A story marked "Not Rated" is blurred when it is announced on Discord.
+> - A site that refuses a piece with no rating now says it has no rating, and asks you to rate it.
+> - Each version of a picture keeps its own "may already be there" warning.
+> - One post can no longer be claimed for two parts of the same story.
+> - On e621, a name with odd characters can't turn the words around it into a link.
+> - A paired computer no longer puts back an old sign-in that the site has already replaced.
+> - The weekly email counts views from sites that have views. A booru's score is shown as a score.
+> - If you change your X name, the log says why no posts are read.
+> - On a narrower window, the top bar shows icons for Start, Overview and Inbox again, instead of empty gaps.
+> - The Library's shelf view shows whole covers, and a video or audio piece shows its cover picture.
+> - "Import all" leaves out your replies on Bluesky and Mastodon, as it does on X. Each still has its own Import button.
+
 ## [4.93.8] - 2026-12-30 - No more double posts
 
 > - When a site takes a post but never answers, PawPoller no longer sends it again by itself. It says the post may be there and asks you to look first.
@@ -223,12 +241,3 @@ Generated from the release notes: each version's plain-language summary.
 > - Connecting or adding a Mastodon account only accepts a public server address starting with https.
 > - On a hosted PawPoller, the artwork, story and backup folders stay inside its own storage.
 > - FurAffinity's journal page and sign-in pages in the desktop app can no longer pop up a Windows message box.
-
-## [4.88.10] - 2026-11-06 - A tighter desktop window
-
-> - The desktop app's window gives its pages only the buttons they use, and only on PawPoller's own pages.
-> - Changing your story, artwork or backup folder in the desktop app now asks you in a desktop box first.
-> - Restoring a backup keeps this computer's own folders and gallery-dl program instead of taking them from the backup.
-> - The desktop app no longer lets a page use your camera, microphone or screen.
-> - Adding art from a file in the desktop app takes only a file you picked from your computer.
-> - A link in the desktop app's window can no longer start another program on your computer.

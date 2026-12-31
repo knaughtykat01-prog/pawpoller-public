@@ -25040,12 +25040,12 @@ const App = {
             // Weekly growth → CSV.
             document.getElementById('analytics-export-weekly')?.addEventListener('click', () => {
                 Utils.downloadCSV(
-                    ['Week start', 'Views', 'Faves', 'Comments'],
+                    ['Week', 'Views', 'Faves', 'Comments'],
                     weekly.map(w => [
-                        w.week || w.period || '',
-                        w.views || 0,
-                        w.faves || 0,
-                        w.comments || 0,
+                        w.week_label || '',
+                        w.views_delta || 0,
+                        w.faves_delta || 0,
+                        w.comments_delta || 0,
                     ]),
                     `pawpoller-weekly-growth-${Utils.dateStamp()}.csv`,
                 );

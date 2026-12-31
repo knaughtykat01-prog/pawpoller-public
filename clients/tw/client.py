@@ -984,6 +984,7 @@ class TWClient:
         # rest at all; per-cycle interleaving if that ever matters.
         cursor: str | None = start_cursor or None
         self.stopped_cursor = ""
+        others = 0
 
         for _page_safety in range(1000):
             variables: dict[str, Any] = {
@@ -1067,6 +1068,7 @@ class TWClient:
                     _name = ((_u.get("core") or {}).get("screen_name")
                              or (_u.get("legacy") or {}).get("screen_name") or "")
                     if _name and _name.lower() != (self.target_user or "").lstrip("@").lower():
+                        others += 1
                         continue
 
                     detail = self._extract_tweet_stats(result)
@@ -1085,6 +1087,9 @@ class TWClient:
 
             await asyncio.sleep(config.TW_REQUEST_DELAY_SECONDS)
 
+        if others and not all_tweets:
+            logger.warning("TW: every post read belongs to another account than the one tracked, so none was kept. "
+                           "If the X handle was renamed, update it on Accounts.")
         if self.stopped_cursor:
             logger.warning("TW: timeline walk stopped early at %d tweets — will resume from "
                            "this point next cycle", len(all_tweets))

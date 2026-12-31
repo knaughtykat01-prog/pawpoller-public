@@ -397,7 +397,7 @@ class TestReviewEdges:
         person = {"name": "Brack[et] <Fur>", "handles": {"fa": "x"}, "mention": {}}
         assert ac.featuring([_p("commissioner", person)], "fa") == "for Bracket <Fur>"
         assert ac.featuring([_p("commissioner", person)], "da") == "for Brack[et] Fur"
-        assert ac.featuring([_p("commissioner", person)], "e621") == "for Brack[et] <Fur>"
+        assert ac.featuring([_p("commissioner", person)], "e621") == "for Brack[\u200bet] <Fur>"
 
     def test_a_linked_person_with_the_handle_on_another_site_only_stays_bare(self):
         person = {"name": "SecondFur", "handles": {"fa": "secondfur"}, "mention": {"ib": True, "fa": True}}

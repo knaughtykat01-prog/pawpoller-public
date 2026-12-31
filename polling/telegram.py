@@ -887,11 +887,12 @@ def _persona_account_lines(conn, accts: list, hours: int, include_watchers: bool
                                  or deltas["comments_delta"] or (watcher or {}).get("new", 0)):
             continue
         had_data = True
+        scored = not (PLATFORM_METRICS.get(plat) or {}).get("views", True)      # a booru has a score, not views
         emoji = PLATFORM_EMOJI.get(plat, "•")
         acct_label = a.get("label") or PLATFORM_NAME.get(plat, plat)
         lines.append(f"<b>{emoji} {_esc(acct_label)}</b> ({totals['subs']} subs)")
         lines.append(
-            f"  Views: {totals['views']:,} (+{deltas['views_delta']:,})"
+            f"  {'Score' if scored else 'Views'}: {totals['views']:,} (+{deltas['views_delta']:,})"
             f"  Faves: {totals['faves']:,} (+{deltas['faves_delta']:,})"
         )
         if totals['comments'] or deltas['comments_delta']:
@@ -899,10 +900,10 @@ def _persona_account_lines(conn, accts: list, hours: int, include_watchers: bool
         if watcher:
             wlabel = "Followers" if plat == "sf" else "Watchers"
             lines.append(f"  {wlabel}: {watcher['total']:,} (+{watcher['new']:,})")
-        combined["views"] += deltas["views_delta"]
+        combined["views"] += 0 if scored else deltas["views_delta"]
         combined["faves"] += deltas["faves_delta"]
         combined["comments"] += deltas["comments_delta"]
-        combined["t_views"] += totals["views"]
+        combined["t_views"] += 0 if scored else totals["views"]
         combined["t_faves"] += totals["faves"]
         combined["t_comments"] += totals["comments"]
         for g in deltas["top_gainers"]:

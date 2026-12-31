@@ -129,7 +129,7 @@ def save_renewed(account_id: int | None, was: str, now: str) -> None:
     vault), in the same lock take as the check that the stored cookie is still ``was``, so a sign-in saved meanwhile
     wins. A machine save: the sign-in's age is not re-stamped. None = the default account. Never logs a value."""
     key = "pat_cookie" if account_id is None else config.account_setting_key(account_id, "pat_cookie", _is_default(account_id))
-    if config.save_settings({key: now}, refresh=True, expect={key: was}):
+    if config.save_settings({key: now}, refresh=True, renewed=True, expect={key: was}):
         logging.getLogger(__name__).info("pat: stored the renewed sign-in for account %s", account_id or "default")
 
 

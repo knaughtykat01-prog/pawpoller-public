@@ -100,8 +100,10 @@ def build_weekly_digest_data(conn, days: int = 7, tz_name: str = "UTC") -> dict:
         except Exception:
             d = {"views_delta": 0, "faves_delta": 0, "comments_delta": 0, "top_gainers": []}
 
+        scored = not (tg.PLATFORM_METRICS.get(code) or {}).get("views", True)     # a booru has a score, not views
         platforms.append({
             "code": code,
+            "unit": "score" if scored else "views",
             "name": tg.PLATFORM_NAME.get(code, code.upper()),
             "emoji": tg.PLATFORM_EMOJI.get(code, ""),
             "subs": totals.get("subs", 0) or 0,
@@ -112,10 +114,10 @@ def build_weekly_digest_data(conn, days: int = 7, tz_name: str = "UTC") -> dict:
             "comments_delta": d["comments_delta"],
         })
         combined["subs"] += totals.get("subs", 0) or 0
-        combined["views_total"] += totals.get("views", 0) or 0
+        combined["views_total"] += 0 if scored else totals.get("views", 0) or 0
         combined["faves_total"] += totals.get("faves", 0) or 0
         combined["comments_total"] += totals.get("comments", 0) or 0
-        combined["views_delta"] += d["views_delta"]
+        combined["views_delta"] += 0 if scored else d["views_delta"]
         combined["faves_delta"] += d["faves_delta"]
         combined["comments_delta"] += d["comments_delta"]
         for g in d.get("top_gainers", []):
@@ -233,7 +235,7 @@ def render_weekly_digest_html(data: dict) -> str:
         plat_rows += (
             '<tr>'
             f'<td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:14px;color:#1a1a2e;">{e(p["emoji"])} {e(p["name"])}</td>'
-            f'<td align="right" style="padding:8px 10px;border-bottom:1px solid #eee;font-size:14px;color:#1a1a2e;">{_n(p["views_total"])} <span style="color:#2e9e5b;font-size:12px;">{_delta(p["views_delta"])}</span></td>'
+            f'<td align="right" style="padding:8px 10px;border-bottom:1px solid #eee;font-size:14px;color:#1a1a2e;">{_n(p["views_total"])}{" score" if p["unit"] == "score" else ""} <span style="color:#2e9e5b;font-size:12px;">{_delta(p["views_delta"])}</span></td>'
             f'<td align="right" style="padding:8px 10px;border-bottom:1px solid #eee;font-size:14px;color:#1a1a2e;">{_n(p["faves_total"])} <span style="color:#2e9e5b;font-size:12px;">{_delta(p["faves_delta"])}</span></td>'
             f'<td align="right" style="padding:8px 10px;border-bottom:1px solid #eee;font-size:14px;color:#1a1a2e;">{_n(p["comments_total"])} <span style="color:#2e9e5b;font-size:12px;">{_delta(p["comments_delta"])}</span></td>'
             '</tr>')
@@ -348,7 +350,7 @@ def render_weekly_digest_text(data: dict) -> str:
         "By platform:",
     ]
     for p in d["platforms"]:
-        lines.append(f"  {p['name']}: {_n(p['views_total'])} views ({_delta(p['views_delta'])}), "
+        lines.append(f"  {p['name']}: {_n(p['views_total'])} {p['unit']} ({_delta(p['views_delta'])}), "
                      f"{_n(p['faves_total'])} faves ({_delta(p['faves_delta'])})")
     if d["top_gainers"]:
         lines += ["", "Top gainers this week:"]

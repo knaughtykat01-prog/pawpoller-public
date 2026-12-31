@@ -192,10 +192,10 @@ const API = {
     getPodcast(feedId) { return this.get(`/api/podcasts/${feedId}`); },
     createPodcast(body) { return this.post('/api/podcasts', body); },
     updatePodcast(feedId, body) { return this.patch(`/api/podcasts/${feedId}`, body); },
-    deletePodcast(feedId) { return this.delete(`/api/podcasts/${feedId}`); },
+    deletePodcast(feedId) { return this.del(`/api/podcasts/${feedId}`); },
     addPodcastEpisode(feedId, body) { return this.post(`/api/podcasts/${feedId}/episodes`, body); },
     updatePodcastEpisode(episodeId, body) { return this.patch(`/api/podcasts/episodes/${episodeId}`, body); },
-    removePodcastEpisode(episodeId) { return this.delete(`/api/podcasts/episodes/${episodeId}`); },
+    removePodcastEpisode(episodeId) { return this.del(`/api/podcasts/episodes/${episodeId}`); },
     getPieceEpisodes(name) { return this.get(`/api/podcasts/piece/${encodeURIComponent(name)}`); },
     uploadPodcastArt(feedId, file) {
         const fd = new FormData();

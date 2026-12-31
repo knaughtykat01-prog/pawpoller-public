@@ -70,7 +70,7 @@ def save_tokens(client: TtvClient, account_id: int, is_default: bool) -> None:
         return
     config.save_settings({config.account_setting_key(account_id, f, is_default): v for f, v in (
         ("ttv_access_token", client.access_token), ("ttv_refresh_token", client.refresh_token),
-        ("ttv_token_expires_at", client.token_expires_at))})
+        ("ttv_token_expires_at", client.token_expires_at))}, renewed=True)
     client.tokens_changed = False
 
 

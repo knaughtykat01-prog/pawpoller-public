@@ -82,8 +82,8 @@ def _fa_slug(handle: str) -> str:
     """FurAffinity's 'stripped' username — the form its own URLs use.
 
     FA lowercases and removes underscores, spaces and other punctuation:
-    ``Long_Eared_Hare`` is ``longearedhare`` in every URL and icon code. Verified
-    live — ``/user/long_eared_hare`` returns **400** while ``/user/longearedhare``
+    ``Short_Tailed_Fox`` is ``shorttailedfox`` in every URL and icon code. Verified
+    live — ``/user/short_tailed_fox`` returns **400** while ``/user/shorttailedfox``
     returns 200 — so emitting the unstripped form yields a dead credit link.
     """
     return re.sub(r"[^a-z0-9]", "", (handle or "").lower())
@@ -114,7 +114,7 @@ _WHITESPACE = re.compile(r"\s+")
 _UNSAFE = {
     "bbcode": "[]",          # [url=…]name[/url], [fa]handle[/fa]
     "markdown": "[]()",      # [name](url)
-    "dtext": '"',            # "name":url
+    "dtext": '"`',           # "name":url, `code`
     "angle": "<>",           # <da:handle>, and DA/SF swallow raw HTML
 }
 
@@ -131,7 +131,9 @@ def _flat(text: str) -> str:
 
 def _clean(text: str, kind: str) -> str:
     """Drop the delimiters that would break `kind`'s syntax."""
-    out = _flat(text).translate({ord(c): None for c in _UNSAFE.get(kind, "")})
+    out = _flat(text).translate({ord(c): None for c in _UNSAFE.get(kind, "")}).strip()
+    if kind == "dtext":       # a typed quote earlier plus `:https://…` is a link; `thumb #12` is a picture
+        out = re.sub(r"^:|[\[{]|#(?=\d)", lambda m: "\u200b:" if m[0] == ":" else m[0] + "\u200b", out)   # an unseen stop
     return _WHITESPACE.sub(" ", out).strip()
 
 
@@ -189,7 +191,7 @@ def _render_link(artist: dict, platform: str, name: str) -> str:
     """
     key, handle = _pick_handle(artist, platform)
     if not handle:
-        return _clean(name, "angle")
+        return _clean(name, "dtext" if platform == "e621" else "angle")
     url = _url_safe(profile_url(artist, platform))
 
     # --- FurAffinity: BBCode. :iconslug: renders the avatar plus a linked name.
@@ -259,13 +261,13 @@ def _render_link(artist: dict, platform: str, name: str) -> str:
     # --- DeviantArt: a link survives only if it points AT DeviantArt.
     #
     # DA strips off-site URLs out of a description and takes the paragraph they
-    # sat in with them, so a credit reading "Art by Kegeti -
-    # https://www.furaffinity.net/user/kegeti" does not arrive degraded — it
+    # sat in with them, so a credit reading "Art by Inkwolf -
+    # https://www.furaffinity.net/user/inkwolf" does not arrive degraded — it
     # arrives ABSENT, and the post looks perfectly fine without it.
     #
-    # Measured on a live post (2026-08-22, deviation 1371636392): three
+    # Measured on a live post (2026-08-22): three
     # paragraphs were sent and DA kept two, dropping exactly the one carrying
-    # `pawpoller.pages.dev`, while CircuitSlime's deviantart.com link came back
+    # `pawpoller.pages.dev`, while SecondFur's deviantart.com link came back
     # wrapped in a real <a>. The operator reproduced the same boundary by hand in DA's
     # own editor — it refused the external link and accepted the DA one.
     #
@@ -483,6 +485,8 @@ def featuring(people: list[dict] | None, platform: str) -> str:
             k = p["person"].get("key") or _flat(p["person"]["name"])
             person, chars = groups.setdefault(k, (p["person"], []))
             ch = _flat(p.get("character") or "")
+            if platform == "e621":
+                ch = _clean(ch, "dtext")
             if ch and ch not in chars:
                 chars.append(ch)
         bits = []

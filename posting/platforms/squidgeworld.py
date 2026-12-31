@@ -155,7 +155,7 @@ class SquidgeWorldPoster(PlatformPoster):
                     pass
             # Fallback: shortest matching filename.
             for candidate in sorted(
-                (c for c in sqw_dir.glob(f"{base}*") if c.suffix == ".html"),
+                (c for c in sqw_dir.glob(f"{base}*") if c.suffix == ".html" and not c.stem[len(base):][:1].isdigit()),
                 key=lambda c: len(c.name),
             ):
                 try:
@@ -355,6 +355,16 @@ class SquidgeWorldPoster(PlatformPoster):
                         error=f"No SQW content for {story.name} chapter 1",
                         duration_seconds=self._elapsed(_t),
                     )
+
+            # A chapter with no file would be left out of a work reported as posted: refuse before anything is sent.
+            empty = [c.index for c in story.chapters if c.index > 1 and not self._read_chapter_content(story, c.index)]
+            if empty:
+                return PostResult(
+                    success=False,
+                    error=(f"No SquidgeWorld file for chapter {', '.join(map(str, empty))}. "
+                           "Regenerate the story's files, then post again. Nothing was sent."),
+                    duration_seconds=self._elapsed(_t),
+                )
 
             # 5. Create the work (chapter 1 only at this point)
             ch1 = next((c for c in story.chapters if c.index == 1), None)

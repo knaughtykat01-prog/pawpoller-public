@@ -342,7 +342,7 @@ def _persist_rotation(platform, client, account_id, is_default):
                 acc = getattr(client, "access_token", "") or ""
                 if acc:
                     upd[config.account_setting_key(account_id, "fn_access_token", is_default)] = acc
-                config.save_settings(upd)
+                config.save_settings(upd, renewed=True)
     except Exception:
         logger.debug("%s token persist after test failed", platform, exc_info=True)
 

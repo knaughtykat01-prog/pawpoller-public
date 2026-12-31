@@ -773,7 +773,8 @@ def build_artwork_package(
                 tags = add + list(tags)
 
     # SEC084 (the operator, 10 Dec): no rating counts as adult whatever the default in Settings says, as story packages do.
-    rating = rating_override or (variant.get("rating") if variant else "") or artwork.rating or "adult"
+    own_rating = rating_override or (variant.get("rating") if variant else "") or artwork.rating
+    rating = own_rating or "adult"
 
     image_path = artwork.image_path
     # `if variant:` — deliberately NOT `if variant and variant.get("image")`. The rating
@@ -837,6 +838,7 @@ def build_artwork_package(
         # Spec 087: straight from the piece, after the rating above is worked out, so no per-send rating, rated
         # variant or default hides them. The audience mark stands only while the piece has no audience of its own.
         needs_rating=artwork.needs_rating,
+        unrated=not own_rating,
         pat_pick_needed=artwork.pat_pick_needed and not _own_pat_audience(artwork),
         extra={**site_opts,
                # 055 (FR-010): what this site's tag limits cut, for the result row.

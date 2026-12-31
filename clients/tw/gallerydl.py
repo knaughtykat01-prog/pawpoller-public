@@ -235,6 +235,7 @@ def _parse_dump_json(raw: str, target_user: str) -> list[dict]:
 
     tweets: dict[str, dict] = {}
     order: list[str] = []
+    others = 0
     pending: dict[str, list[dict]] = {}   # tweet id -> its videos, posters paired as they arrive
 
     for el in data:
@@ -249,6 +250,7 @@ def _parse_dump_json(raw: str, target_user: str) -> list[dict]:
         author = kw.get("author") if isinstance(kw.get("author"), dict) else {}
         name = str(author.get("name") or "").lstrip("@").lower()
         if name and name != (target_user or "").lstrip("@").lower():
+            others += 1
             continue
 
         url = el[1] if len(el) >= 3 and isinstance(el[1], str) else ""
@@ -285,6 +287,9 @@ def _parse_dump_json(raw: str, target_user: str) -> list[dict]:
             detail["thumbnail_url"] = detail["media_urls"][0]
         elif detail["video_media"] and not detail["thumbnail_url"]:
             detail["thumbnail_url"] = detail["video_media"][0]["poster"]
+    if others and not order:
+        logger.warning("TW: every post read belongs to another account than the one tracked, so none was kept. "
+                       "If the X handle was renamed, update it on Accounts.")
     return result
 
 

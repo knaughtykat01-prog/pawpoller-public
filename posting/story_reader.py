@@ -472,6 +472,17 @@ def _load_from_story_json(story_name: str, story_path: Path, json_path: Path) ->
     # Only New story's mark reads an empty list from MASTER.md: read for every story, a work posted whole to AO3
     # would be split by its next update, the added chapters hidden as drafts (4.93.4 security review).
     stored = data.get("chapter_info") or []
+    # A title the details panel took from the heading (`title_from_master`) follows a later rename there. The stored
+    # words stay beside the mark: an older version reads those.
+    headings = ({c["index"]: c["title"] for c in _chapters_from_master(story_path)}
+                if any(isinstance(c, dict) and c.get("title_from_master") is True for c in stored) else {})
+    if headings:
+        # The files are the last split's. After a chapter was added or moved, a heading would name another chapter's text.
+        numbers = [int(m[1]) for f in story_path.glob("Chapters/*/Chapter_*") if (m := re.match(r"Chapter_(\d+)", f.name))]
+        elsewhere = {str(m.get("title") or "").strip(): n for n, m in manifest_chapters.items()}
+        if (len(headings) != len(manifest_chapters or headings) or len(headings) != max(numbers, default=len(headings))
+                or any(elsewhere.get(t.strip(), n) != n for n, t in headings.items())):
+            headings = {}
     for ch_data in stored or (_chapters_from_master(story_path) if data.get("chapters_from_master") is True else []):
         idx = ch_data.get("index", 0)
         manifest_ch = manifest_chapters.get(idx, {})
@@ -487,7 +498,7 @@ def _load_from_story_json(story_name: str, story_path: Path, json_path: Path) ->
         ch_filename = ch_filename or ch_data.get("filename", "")        # a marked story: no manifest
         chapters.append(ChapterInfo(
             index=idx,
-            title=ch_data.get("title", ""),
+            title=(headings.get(idx) if ch_data.get("title_from_master") is True else None) or ch_data.get("title", ""),
             filename=ch_filename,
             word_count=ch_data.get("words", manifest_ch.get("words", manifest_ch.get("word_count", 0))),
             files=manifest_ch.get("files", {}),
@@ -902,6 +913,7 @@ def build_package(
         description=description,
         tags=tags,
         rating=rating,
+        unrated=not (rating_override or story.rating),
         file_path=file_path,
         file_type=file_type,
         word_count=word_count,
@@ -998,8 +1010,9 @@ def _resolve_format_file(
             # CHFALLBACK (4.88.8): neither match may run on into more digits. As a bare substring,
             # `Chapter_1` matched `Chapter_10_…`, which sorts first, so chapter 1 posted chapter 10's file.
             if ch_filename:
-                stem_re = re.compile(re.escape(ch_filename) + r"(?!\d)")
-                for f in sorted(search_dir.iterdir()):
+                stem_re = re.compile(re.escape(ch_filename) + r"(?!\d)", re.IGNORECASE)      # a case-only rename
+                # The exact name first: after a rename an older, longer name could win.
+                for f in sorted(search_dir.iterdir(), key=lambda p: (p.stem != ch_filename, p.stem.casefold() != ch_filename.casefold(), p.name)):
                     if f.is_file() and stem_re.search(f.stem):
                         return str(f), file_type
             # Try matching by chapter index

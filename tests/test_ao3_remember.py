@@ -57,7 +57,7 @@ def test_moving_to_another_account_drops_the_first_ones_remember_token():
 
 def test_poller_stores_the_renewed_cookie_on_its_own_account(monkeypatch):
     saved = {}
-    monkeypatch.setattr(config, "save_settings", lambda d: saved.update(d))
+    monkeypatch.setattr(config, "save_settings", lambda d, **k: saved.update(d))
     cli = AO3Client("", "", "kat", session_cookie="old")
     _visit(cli, "renewed")
     ao3_poller.save_fresh_cookies(cli, 7, False)

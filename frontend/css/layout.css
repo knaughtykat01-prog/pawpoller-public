@@ -923,6 +923,7 @@ html:not([data-navmode="top"]) .sidebar-footer .acct-menu { top: auto; bottom: c
 @media (min-width: 900px) and (max-width: 1399px) {
   /* An icon-only link keeps a full-size target (WCAG 2.5.8) and holds its hidden word inside it. */
   html[data-navmode="top"]:not([data-mobile="1"]) .nav-links > li > .nav-link { position: relative; min-width: 28px; justify-content: center; }
+  html[data-navmode="top"]:not([data-mobile="1"]) .nav-links > li > .nav-link:is([href="#/start"], [href="#/overview"]) .nav-icon { display: inline; }
 }
 @media (min-width: 900px) and (max-width: 1399px) {
   html[data-navmode="top"]:not([data-mobile="1"]) .nav-links > li > .nav-link:is([href="#/start"], [href="#/overview"]) .nav-label {
@@ -930,14 +931,20 @@ html:not([data-navmode="top"]) .sidebar-footer .acct-menu { top: auto; bottom: c
   }
 }
 @media (min-width: 900px) and (max-width: 1199px) {
+  html[data-navmode="top"]:not([data-mobile="1"]) .nav-links > li > .nav-link:is([href="#/laurels"], [href="#/inbox"]) .nav-icon { display: inline; }
   html[data-navmode="top"]:not([data-mobile="1"]) .nav-links > li > .nav-link:is([href="#/laurels"], [href="#/inbox"]) .nav-label {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
 }
 @media (min-width: 900px) and (max-width: 1049px) {
+  html[data-navmode="top"]:not([data-mobile="1"]) .nav-links > li > .nav-link:is([href="#/platforms"], [href="#/library"]) .nav-icon { display: inline; }
   html[data-navmode="top"]:not([data-mobile="1"]) .nav-links > li > .nav-link:is([href="#/platforms"], [href="#/library"]) .nav-label {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
+}
+@media (min-width: 900px) and (max-width: 999px) {
+  /* 28px each, or the account menu leaves the screen at 900px. */
+  html[data-navmode="top"]:not([data-mobile="1"]) .nav-links > li > .nav-link[href] { padding: 7px 3px; }
 }
 /* ── Phone bar (spec 019) ─────────────────────────────────────────────────────
    ☰ stays where it was (top-left); the cluster sits top-right as 44px round buttons: the

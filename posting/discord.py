@@ -80,8 +80,9 @@ def resolve_options(piece: dict | None, settings: dict | None, rating: str | Non
     s = settings or {}
     out = {k: _ann.flag(piece.get(k), _ann.option_default(s, CODE, k, hard))
            for k, hard in BUILT_INS.items()}
+    from posting.platforms.base import rating_rank
     word = (rating or "").strip().lower()
-    adult = word in _ADULT or not word      # DISCORDUNRATED (SEC084): no rating counts as adult
+    adult = word in _ADULT or rating_rank(word) == 2      # no rating, "Not Rated" and any unknown word count as adult
     if adult and piece.get("spoiler") is None:
         out["spoiler"] = True          # the floor: only a deliberate choice on the piece lifts it
     out["link_mode"] = piece.get("link_mode")

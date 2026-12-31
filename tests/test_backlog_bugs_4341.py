@@ -139,10 +139,10 @@ class TestAPartialWriteNoLongerErasesTheRecord:
         # what "Verify posted" does: an id, a url, a title, a status — nothing else
         posting_queries.upsert_publication(
             conn, "Piece", 0, "da", account_id=1, content_type="artwork",
-            external_id="1371636392", external_url="https://x/1371636392",
+            external_id="1000000001", external_url="https://x/1000000001",
             title_used="Piece", status="posted")
         r = self._row(conn)
-        assert r["external_id"] == "1371636392"        # the id DID move — that is the point
+        assert r["external_id"] == "1000000001"        # the id DID move — that is the point
         assert r["description_used"] == "the real description we sent"
         assert r["tags_used"] == '["a", "b"]'
         assert r["rating_used"] == "mature"

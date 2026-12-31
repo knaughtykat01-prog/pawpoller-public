@@ -84,7 +84,7 @@ def _persist_tokens(client: FnClient, is_default: bool) -> None:
         upd["fn_access_token"] = client.access_token
     if upd:
         try:
-            config.save_settings(upd)
+            config.save_settings(upd, renewed=True)
         except Exception:
             logger.debug("fn token persist failed", exc_info=True)
 

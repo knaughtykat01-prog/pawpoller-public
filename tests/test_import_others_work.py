@@ -33,8 +33,10 @@ def _add(conn, table, sid, **extra):
 @pytest.fixture
 def rows():
     conn = get_connection()
+    aid = adb.get_default_account_id(conn, "tw", create=True)
+    config.save_settings({"tw_target_user": "@Inkwolf"})
     for sid, kind in (("901", "tweet"), ("902", "reply"), ("903", "quote"), ("904", "retweet")):
-        _add(conn, "tw_submissions", sid, content_type=kind, media_urls=f'["{PIC}"]')
+        _add(conn, "tw_submissions", sid, account_id=aid, content_type=kind, media_urls=f'["{PIC}"]')
     _add(conn, "tum_submissions", "951", content_type="photo")
     _add(conn, "tum_submissions", "952", content_type="reblog")
     yield conn

@@ -1,6 +1,6 @@
 """DeviantArt strips off-site links out of a description (3.23.0).
 
-Measured, not inferred. Deviation 1371636392 ("Sitting Serious") was sent three
+Measured, not inferred. Deviation 1000000001 ("Sample Piece") was sent three
 paragraphs on 2026-08-22::
 
     "Why so…seriousss?~"

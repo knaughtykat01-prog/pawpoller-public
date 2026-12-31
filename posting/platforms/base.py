@@ -106,6 +106,8 @@ class StoryUploadPackage:
     # rates it. pat_pick_needed: its Patreon audience couldn't be matched, so Patreon waits for one saved on it.
     needs_rating: bool = False
     pat_pick_needed: bool = False
+    # The work itself has no rating, so `rating` says adult: a refusal says that, not "rated adult".
+    unrated: bool = False
     # LOSTANSWER: the site's own id for this post, from a try that got one and didn't finish. Set only by the manager,
     # for a poster with `carries_on`: it finishes that one and never sends the file again.
     begun: str = ""
@@ -271,7 +273,7 @@ class PlatformPoster(ABC):
         config.save_settings({
             config.account_setting_key(acct_id, field, is_default): value
             for field, value in values.items()
-        })
+        }, renewed=True)
         self._push_rotated_creds(platform)
 
     @staticmethod
@@ -381,7 +383,7 @@ class PlatformPoster(ABC):
         allowed = rating_rank(self.max_rating)
         if have <= allowed:
             return None
-        if not str(package.rating or "").strip():               # SEC084 (1): say why, not "rated adult"
+        if package.unrated or not str(package.rating or "").strip():     # SEC084 (1): say why, not "rated adult"
             return (f"{self.platform_name or self.platform_id} takes work up to {RATING_WORD[allowed]}, and this has no "
                     f"rating yet, so it counts as adult. Rate it first.")
         return (f"{self.platform_name or self.platform_id} doesn't take {RATING_WORD[have]} work — "

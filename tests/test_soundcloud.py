@@ -106,7 +106,7 @@ def env(tmp_path, monkeypatch):
                 "sc_access_token": "at-0", "sc_username": "samplehandle"}
     monkeypatch.setattr(config, "get_settings", lambda: dict(settings))
     saved = {}
-    monkeypatch.setattr(config, "save_settings", lambda d: (settings.update(d), saved.update(d)))
+    monkeypatch.setattr(config, "save_settings", lambda d, **k: (settings.update(d), saved.update(d)))
     monkeypatch.setattr(config, "delete_settings_keys", lambda keys: [settings.pop(k, None) for k in keys])
     name = ar.create_artwork(title="Sample Track", image_filename="track.mp3", image_bytes=FAKE_MP3,
                              description="A tune.", rating="general", tags={"default": ["sample", "field recording"]},

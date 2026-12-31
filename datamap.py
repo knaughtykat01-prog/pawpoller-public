@@ -463,7 +463,7 @@ _SETTINGS = (
       backup="derivable", obsolete=True),
     # Housekeeping — rebuilt or re-stamped on their own.
     *(S(k, _HOUSE, backup="derivable") for k in (
-        "credential_set_at", "last_auto_backup_at", "last_digest_sent_at", "last_email_digest_sent_at", "last_email_digest_error", "last_email_digest_error_at",
+        "credential_set_at", "renewed_from", "last_auto_backup_at", "last_digest_sent_at", "last_email_digest_sent_at", "last_email_digest_error", "last_email_digest_error_at",
         "last_poll_completed_at", "last_session_check_at", "last_snapshot_prune_at",
         "last_tg_channel_digest_sent_at", "last_weekly_digest_sent_at", "mirror_last_sync",
         "mirror_seeded_at", "notifications_cleared_at", "notifications_last_read_at", "overnight_last_seen_at", "setup_complete",

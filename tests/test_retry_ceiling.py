@@ -47,7 +47,7 @@ def _rows(conn, platform="da"):
 def test_retries_stop_at_three():
     """Fail the same job over and over; the queue must not grow without end."""
     for _ in range(10):
-        _schedule_retry("Sitting_Serious", 0, "da", "post",
+        _schedule_retry("Sample_Piece", 0, "da", "post",
                         "HTTP 503 upstream hiccup",
                         content_type="artwork", account_id=7)
 
@@ -160,7 +160,7 @@ def test_a_retry_keeps_the_account_that_failed():
     """THE quiet one. Queued without account_id, add_to_queue substitutes the
     platform default — so account 27's failure would come back as account 7 and
     publish to the wrong gallery."""
-    _schedule_retry("Sitting_Serious", 0, "da", "post", "boom",
+    _schedule_retry("Sample_Piece", 0, "da", "post", "boom",
                     content_type="artwork", account_id=27)
     conn = get_connection()
     try:

@@ -265,7 +265,10 @@ def claim_existing_submissions(
                 existing = posting_queries.get_publication_by_story(
                     conn, story_name, chapter_index, platform
                 )
-                if existing:
+                # One submission is one record: already held as the whole story, it isn't chapter N as well.
+                if existing or conn.execute(
+                        "SELECT 1 FROM publications WHERE platform = ? AND external_id = ? LIMIT 1",
+                        (platform, ext_id)).fetchone():
                     results.append({
                         "platform": platform,
                         "external_id": ext_id,

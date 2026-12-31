@@ -715,7 +715,17 @@ def _round_intervals(current: dict, touched) -> None:
         current.pop("interval_changed_from", None)
 
 
-def save_settings(data: dict, refresh: bool = False, expect: dict | None = None) -> bool:
+_RENEWED_KEEP = 8
+
+
+def _spent_mark(value) -> str:
+    """What `renewed_from` keeps of a login a site replaced: enough to know the old one again, never the login."""
+    import hashlib
+    return hashlib.sha256(str(value).strip().encode("utf-8")).hexdigest()[:24]
+
+
+def save_settings(data: dict, refresh: bool = False, expect: dict | None = None, renewed: bool = False,
+                  from_peer: bool = False) -> bool:
     """Merge *data* into settings.json and write.
 
     Uses read-merge-write so that keys not present in *data* are preserved.
@@ -723,6 +733,9 @@ def save_settings(data: dict, refresh: bool = False, expect: dict | None = None)
 
     *refresh*=True marks a machine save (a client storing a session it already holds, renewed by the site,
     PATSESSIONDROP): it does not re-stamp ``credential_set_at``, because a renewal is not a new sign-in.
+    *renewed*=True marks logins the site itself replaced (a rotated token, a renewed cookie): the value replaced is
+    spent, so a sync from a paired install that still holds it never puts it back (``merge_synced_settings``).
+    *from_peer*=True is that sync's save: it drops a spent login, inside the same lock take.
     *expect* makes the save a compare-and-set inside that same lock take: it writes only while each named key still
     holds that value (compared as trimmed text) and otherwise writes nothing and returns False.
 
@@ -738,6 +751,15 @@ def save_settings(data: dict, refresh: bool = False, expect: dict | None = None)
         if expect and any(str(current.get(k) or "").strip() != str(v or "").strip() for k, v in expect.items()):
             return False
         _before = dict(current)               # snapshot for credential-age stamping
+        if from_peer:
+            spent = current.get("renewed_from") or {}
+            data = {k: v for k, v in data.items() if not (v and k in spent and _spent_mark(v) in spent[k])}
+        if renewed:
+            marks = {k: list(v) for k, v in (current.get("renewed_from") or {}).items()}
+            for k, v in data.items():
+                if current.get(k) and is_credential_key(k) and str(current[k]).strip() != str(v or "").strip():
+                    marks[k] = (marks.get(k, []) + [_spent_mark(current[k])])[-_RENEWED_KEEP:]
+            data = {**data, "renewed_from": marks}
         current.update(data)  # Overlay new values on top of existing ones
         _round_intervals(current, data)       # hosted seats: only the allowed intervals (spec 039)
 
@@ -1049,6 +1071,7 @@ CREDENTIAL_FIELDS = _datamap.vault_fields()
 
 SYNC_EXCLUDE = frozenset({
     "credential_mode",
+    "renewed_from",          # the logins THIS install saw a site replace
     # 056: per-device and checked on their own routes. A sync push would store them unchecked, and
     # operator_tools (the operator's testing tools) is set on one box, never carried to another.
     "setup_progress", "operator_tools",
@@ -1697,12 +1720,12 @@ def merge_synced_settings(incoming: dict, client_timestamp: float | None = None)
             logger.warning("accounts/personas manifest import skipped: %s", e)
     if not filtered:
         return get_settings()
-    save_settings(filtered)
+    save_settings(filtered, from_peer=True)
     return get_settings()
 
 
 # ── App metadata ──
-APP_VERSION = "4.93.8"
+APP_VERSION = "4.93.9"
 # Shown after the version wherever people read it ("4.76.0 Beta"): screens, installer, release title,
 # site, Discord. Never part of APP_VERSION: the updater compares plain numbers, and GitHub's
 # releases/latest skips anything marked pre-release. "" at 5.0, the launch (release conventions, 4.76.0).

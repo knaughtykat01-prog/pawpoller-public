@@ -9,7 +9,7 @@ The two rules that matter most, and why each has its own test:
   * a credit is NEVER silently dropped — no handle, unknown platform and
     unverified markup all degrade to a plain "Art by <name>";
   * FurAffinity handles are emitted in FA's STRIPPED slug form, because
-    /user/long_eared_hare is a 400 while /user/longearedhare is a 200.
+    /user/short_tailed_fox is a 400 while /user/shorttailedfox is a 200.
 """
 from __future__ import annotations
 
@@ -79,8 +79,8 @@ def test_bluesky_never_appends_a_url():
 
 # ------------------------------------------------------- FA slug normalisation
 @pytest.mark.parametrize("handle,expected", [
-    ("long_eared_hare", ":iconlongearedhare:"),
-    ("Long_Eared_Hare", ":iconlongearedhare:"),
+    ("short_tailed_fox", ":iconshorttailedfox:"),
+    ("Short_Tailed_Fox", ":iconshorttailedfox:"),
     ("PINEFOX463ART", ":iconpinefox463art:"),
     ("dan.thornfield", ":icondanthornfield:"),
     ("x-grey-ember-x", ":iconxgreyemberx:"),
@@ -91,9 +91,9 @@ def test_fa_handles_are_stripped_to_the_url_form(handle, expected):
 
 def test_fa_slug_also_applied_to_cross_site_links():
     """An FA handle linked FROM another site must still use the URL form."""
-    artist = {"name": "N", "handles": {"fa": "Long_Eared_Hare"}}
-    assert ac.render(artist, "ib") == "Art by [fa]longearedhare[/fa]"
-    assert ac.profile_url(artist) == "https://www.furaffinity.net/user/longearedhare"
+    artist = {"name": "N", "handles": {"fa": "Short_Tailed_Fox"}}
+    assert ac.render(artist, "ib") == "Art by [fa]shorttailedfox[/fa]"
+    assert ac.profile_url(artist) == "https://www.furaffinity.net/user/shorttailedfox"
 
 
 def test_unstrippable_fa_handle_falls_back_to_the_name():

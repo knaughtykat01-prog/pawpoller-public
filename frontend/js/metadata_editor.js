@@ -2861,15 +2861,18 @@ const MetaEditor = {
             const existing = byIndex.get(ch.index) || {};
             const tags = existing.tags && typeof existing.tags === 'object' && !Array.isArray(existing.tags)
                 ? existing.tags : {};
+            const own = typeof existing.title === 'string' && existing.title.trim() && existing.title_from_master !== true
+                && existing.title !== ch.title_from_md;
             merged.push({
+                ...existing,
                 index: ch.index,
-                // Prefer MD title unless user has an override
-                title: (typeof existing.title === 'string' && existing.title.trim())
-                    ? existing.title
-                    : (ch.title_from_md || ch.title || ''),
+                // The writer's own title, else the heading's, marked so a later rename of the heading reaches the posts
+                title: own ? existing.title : (ch.title_from_md || ch.title || ''),
+                title_from_master: !own && !!ch.title_from_md,
                 words: ch.words,
                 description: typeof existing.description === 'string' ? existing.description : '',
                 tags: {
+                    ...tags,         // a site with no tab here (Inkbunny) keeps its own
                     default: Array.isArray(tags.default) ? tags.default : [],
                     sofurry: Array.isArray(tags.sofurry) ? tags.sofurry : [],
                     wattpad: Array.isArray(tags.wattpad) ? tags.wattpad : [],
@@ -3158,6 +3161,7 @@ const MetaEditor = {
                     const chInfo = (this._chapterData && this._chapterData.chapters.find(c => c.index === idx));
                     const mdTitle = chInfo ? (chInfo.title_from_md || '') : '';
                     entry.title = v || mdTitle;
+                    entry.title_from_master = !!mdTitle && entry.title === mdTitle;
                 } else if (field === 'description') {
                     entry.description = el.value;
                 }

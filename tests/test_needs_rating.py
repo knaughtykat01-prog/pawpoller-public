@@ -107,7 +107,7 @@ def test_unmarked_unrated_piece_counts_as_adult(lib):
     assert pkg.needs_rating is False and pkg.rating == "adult"
     assert _get_poster("fa").refusal(pkg) is None
     ig = artwork_reader.build_artwork_package(art, "ig")
-    assert ig.rating == "adult" and "doesn't take adult work" in (_get_poster("ig").refusal(ig) or "")
+    assert ig.rating == "adult" and "this has no rating yet, so it counts as adult" in (_get_poster("ig").refusal(ig) or "")
 
 
 def test_batch_plan_refuses(lib):

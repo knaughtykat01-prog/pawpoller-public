@@ -391,9 +391,10 @@ html[data-mobile="1"] #shelf-view-btn { display: none; }
 .sc-shelf.is-active { opacity: 1; }
 .sc-shelf-head { display: flex; justify-content: space-between; align-items: center; }
 .sc-shelf-label { font-weight: 700; font-size: 1.05rem; color: var(--text); }
-.sc-strip { position: relative; height: 230px; overflow: hidden; }
+/* Room for the focused cover, which showcase.js scales 1.32 from its centre. */
+.sc-strip { position: relative; height: 268px; overflow: hidden; }
 .sc-item {
-    position: absolute; left: 50%; top: 14px; width: 150px; height: 185px; cursor: pointer;
+    position: absolute; left: 50%; top: 40px; width: 150px; height: 185px; cursor: pointer;
     transition: transform .32s cubic-bezier(.22,.9,.28,1), opacity .32s ease;
 }
 .sc-item img, .sc-ph {

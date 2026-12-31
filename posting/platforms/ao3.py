@@ -333,7 +333,7 @@ class AO3Poster(PlatformPoster):
             # Fallback: shortest matching filename so variants with noise
             # suffixes lose to the clean version.
             candidates = sorted(
-                (c for c in sqw_dir.glob(f"{base}*") if c.suffix == ".html"),
+                (c for c in sqw_dir.glob(f"{base}*") if c.suffix == ".html" and not c.stem[len(base):][:1].isdigit()),
                 key=lambda c: len(c.name),
             )
             for candidate in candidates:

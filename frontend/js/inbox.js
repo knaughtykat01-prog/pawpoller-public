@@ -78,7 +78,8 @@ window.Inbox = {
             const n = this._platform ? items.length : (data.unhandled_count || items.length);
             const where = this._platform ? ' on ' + this._plat(this._platform).label : '';
             if (!confirm(`Mark all ${n} comments${where} as handled?\n\nYou can bring any one back with "show handled".`)) return;
-            e.currentTarget.disabled = true;
+            const btn = e.currentTarget;         // null once the handler has awaited
+            btn.disabled = true;
             try {
                 const r = await fetch('/api/inbox/handled-all', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -87,7 +88,7 @@ window.Inbox = {
                 if (!r.ok) throw new Error('HTTP ' + r.status);
                 this.render();
             } catch (err) {
-                e.currentTarget.disabled = false;
+                btn.disabled = false;
                 if (window.toast) window.toast.error('Handle all failed: ' + (err.message || err));
             }
         });

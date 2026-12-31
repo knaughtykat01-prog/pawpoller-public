@@ -106,9 +106,9 @@ def test_every_create_table_in_the_source_is_classified():
 
 _KEY = r"""["']([a-z][a-z0-9_]{1,60})["']"""
 _ASSIGN = re.compile(r"\b(\w+)\s*(?::\s*dict\s*)?=\s*(?:config\.)?(?:get_settings|_load_settings)\(\)")
-_PASSED = re.compile(r"save_settings\(\s*(\w+)\s*\)")
+_PASSED = re.compile(r"save_settings\(\s*(\w+)\s*[,)]")
 _DIRECT = re.compile(r"(?:config\.)?get_settings\(\)\s*(?:\.get\(|\[)\s*" + _KEY)
-_SAVE_LIT = re.compile(r"save_settings\(\s*\{(.*?)\}\s*\)", re.S)
+_SAVE_LIT = re.compile(r"save_settings\(\s*\{(.*?)\}\s*[,)]", re.S)
 _DICT_KEY = re.compile(_KEY + r"\s*:")
 _DELETE = re.compile(r"delete_settings_keys\(\s*\[(.*?)\]", re.S)
 # Same idiom, not a setting: routes/ig_api.py reuses `s` for a submission row it decorates

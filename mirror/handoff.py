@@ -201,6 +201,13 @@ def apply_result(conn, result: dict) -> dict:
             status="posted",
         )
 
+    else:      # which version of the piece this was, so one version's failure never hides another's "may be there"
+        known = conn.execute(
+            "SELECT pub_id FROM publications WHERE story_name = ? AND chapter_index = ? AND platform = ? AND account_id = ?"
+            " AND COALESCE(content_type, 'story') = ? AND COALESCE(variant_key, '') = ?",
+            (story_name, chapter_index, platform, account_id or 0, content_type, _row_get(row, "variant_key", "") or "")).fetchone()
+        pub_id = known[0] if known else None
+
     posting_queries.log_posting_action(
         conn, platform, story_name, chapter_index,
         action=row["action"],

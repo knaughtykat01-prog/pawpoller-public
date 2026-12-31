@@ -316,6 +316,15 @@ window.PublishCheck = (function () {
         // Regeneration staleness warning — MASTER.md newer than generated files
         const staleBanner = document.getElementById('publish-check-stale-banner');
         if (staleBanner) staleBanner.remove();
+        document.getElementById('publish-check-count-banner')?.remove();
+        if (data.master_chapters && data.master_chapters !== data.total_chapters) {
+            const line = document.createElement('div');
+            line.className = 'publish-check-stale-banner';
+            line.id = 'publish-check-count-banner';
+            line.textContent = `⚠ MASTER.md has ${data.master_chapters} chapter${data.master_chapters === 1 ? '' : 's'}, but the story's details list `
+                + `${data.total_chapters}. Only the listed ones are posted. Open Metadata, then Chapters, and save.`;
+            body.parentNode.insertBefore(line, body);
+        }
         if (data.regen_stale) {
             const banner = document.createElement('div');
             banner.className = 'publish-check-stale-banner';

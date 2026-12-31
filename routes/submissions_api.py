@@ -776,7 +776,9 @@ def _held_back(platform: str, stype: str, d: dict) -> bool:
         # A reply's picture is rarely a finished piece, a quote stored before 4.93.7 can hold the QUOTED post's
         # picture, and another author's post is a repost an older reader stored as the account's own (XOTHERSPOSTS).
         author, own = (str(x or "").lstrip("@").lower() for x in (d.get("username"), d.get("_tracked_handle")))
-        return t in ("reply", "quote") or bool(author and own and author != own)
+        return t in ("reply", "quote") or bool(author and author != own)      # no handle known: held, as Tumblr's rule
+    if t == "reply" and platform in ("bsky", "mast"):
+        return True
     if platform == "bsky":      # stored before 4.93.7: a link card's preview as the only picture
         return bool(d.get("thumbnail_url")) and not _own_media_urls(d) and not video_media.parse(d.get("video_media"))
     if platform == "tum":       # last written before 4.93.7, which stored a reblog as the blog's own post

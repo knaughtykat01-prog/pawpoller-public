@@ -125,7 +125,7 @@ def save_fresh_cookies(client: AO3Client, account_id: int, is_default: bool) -> 
         fresh = client.fresh_cookies()
         if fresh:
             config.save_settings({config.account_setting_key(account_id, f, is_default): v
-                                  for f, v in fresh.items()})
+                                  for f, v in fresh.items()}, renewed=True)
             logger.info("AO3: stored the renewed sign-in cookie for account %s", account_id)
     except Exception:
         logger.warning("AO3: couldn't store the renewed sign-in cookie", exc_info=True)

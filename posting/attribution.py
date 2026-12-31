@@ -22,7 +22,7 @@ ATTRIBUTION_LINE = "🐾 Posted via PawPoller — pawpoller.com"
 
 # DeviantArt strips off-site URLs out of a description AND removes the
 # paragraph they sat in, so the line above doesn't arrive shortened — it
-# doesn't arrive. Measured on a live post (2026-08-22, deviation 1371636392):
+# doesn't arrive. Measured on a live post (2026-08-22):
 # the paragraph carrying the site URL (then `pawpoller.pages.dev`) was the only one DA dropped.
 # DA therefore gets the credit without the domain, rather than losing the line
 # altogether. `_MARKER` matches both forms, so idempotency is unaffected.

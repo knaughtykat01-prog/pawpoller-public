@@ -1584,10 +1584,14 @@ async def publish_check(story_name: str):
         if newest_gen_mtime is not None and master_mtime > newest_gen_mtime:
             regen_stale = True
 
+    # A chapter added to MASTER.md after the details were saved isn't in the stored list, so it isn't posted.
+    master_chapters = len(story_reader._chapters_from_master(story_dir)) if story.total_chapters else 0
+
     resp: dict = {
         "ok": True,
         "story_name": canonical,
         "story_title": story.title or canonical,
+        "master_chapters": master_chapters,
         "total_chapters": story.total_chapters,
         "platforms": [{"id": pid, "name": pname} for pid, pname in PUBLISH_PLATFORMS],
         "chapters": chapters,
@@ -3171,7 +3175,7 @@ async def get_chapters(story_name: str):
         tags: dict = {"default": [], "sofurry": [], "wattpad": []}
         if stored:
             stored_title = stored.get("title")
-            if isinstance(stored_title, str) and stored_title.strip():
+            if isinstance(stored_title, str) and stored_title.strip() and stored.get("title_from_master") is not True:
                 override_title = stored_title
             desc = stored.get("description")
             if isinstance(desc, str):
