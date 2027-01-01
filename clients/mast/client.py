@@ -20,9 +20,8 @@ Key details:
   - The statuses timeline already carries the counts, so unlike Bluesky there
     is no second per-post fetch — get_all_post_uris carries the raw status and
     get_post_details_batch just parses it (mirrors the X poller).
-  - Reblogs (boosts) are someone else's post; they're dropped UNLESS the
-    account is @-mentioned in the boosted post (then kept + flagged 'repost'),
-    matching the Bluesky/X pollers.
+  - Reblogs (boosts) are someone else's post, so they are dropped, matching the
+    Bluesky/X pollers.
   - Pagination: max_id cursor (id of the last status seen).
 """
 
@@ -103,17 +102,6 @@ def _normalise_instance(url: str) -> str:
     if not url.startswith("http://") and not url.startswith("https://"):
         url = "https://" + url
     return url.rstrip("/")
-
-
-def _status_mentions_account(status: dict, account_id: str) -> bool:
-    """True if *account_id* is @-mentioned in the status. Used to keep reblogs
-    that actually tag the account (mirrors the bsky/X pollers)."""
-    if not account_id:
-        return False
-    for m in (status or {}).get("mentions", []) or []:
-        if str(m.get("id")) == str(account_id):
-            return True
-    return False
 
 
 def _error_text(resp) -> str:
@@ -283,8 +271,7 @@ class MastClient:
         """Fetch all statuses for the authenticated account, newest first.
 
         Returns a list of dicts carrying the raw status under 'status' (so the
-        details pass needs no extra round-trip). Reblogs are dropped unless the
-        account is @-tagged in the boosted post (then kept + flagged 'repost').
+        details pass needs no extra round-trip). Reblogs are dropped.
         Pagination is max_id-based.
         """
         if not await self.ensure_logged_in():
@@ -318,25 +305,14 @@ class MastClient:
 
             for status in data:
                 max_id = status.get("id", max_id)   # advance cursor regardless
-                reblog = status.get("reblog")
-                is_repost = isinstance(reblog, dict)
-                # A boost wraps someone else's status — track it only when the
-                # account is tagged in the original, and then track the original.
-                if is_repost:
-                    if not _status_mentions_account(reblog, self._account_id):
-                        continue
-                    target = reblog
-                else:
-                    target = status
-
-                uri = target.get("uri", "") or target.get("url", "")
+                # A boost wraps someone else's status: its stats are theirs.
+                if isinstance(status.get("reblog"), dict):
+                    continue
+                uri = status.get("uri", "") or status.get("url", "")
                 if not uri or uri in seen:
                     continue
                 seen.add(uri)
-                entry = {"post_uri": uri, "status": target}
-                if is_repost:
-                    entry["content_type"] = "repost"
-                all_posts.append(entry)
+                all_posts.append({"post_uri": uri, "status": status})
 
             if len(data) < 40:
                 break
@@ -354,11 +330,8 @@ class MastClient:
         details: list[dict] = []
         for item in items:
             status = item.get("status")
-            detail = (self._parse_status(status) if status
-                      else self._empty_detail(item.get("post_uri", "")))
-            if item.get("content_type"):
-                detail["content_type"] = item["content_type"]
-            details.append(detail)
+            details.append(self._parse_status(status) if status
+                           else self._empty_detail(item.get("post_uri", "")))
         return details
 
     # -- Parsing Helpers ------------------------------------------------------
@@ -371,7 +344,6 @@ class MastClient:
         handle = account.get("acct", self._username)
         text = _strip_html(status.get("content", ""))
 
-        # Content type — reblog flag (set at discovery) overrides this later.
         if status.get("in_reply_to_id"):
             content_type = "reply"
         elif status.get("quote") or status.get("quote_id"):

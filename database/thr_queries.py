@@ -7,6 +7,7 @@ Official Threads Graph API. Metrics: views, likes, reposts, replies, quotes.
 
 from __future__ import annotations
 import json
+from database import growth
 from database.scope import account_clause  # optional `account_id = ?` WHERE-injection
 import sqlite3
 from datetime import datetime, timezone
@@ -237,34 +238,7 @@ def _calc_growth_rate(current: int, past: int | None, hours: int) -> float | Non
 
 
 def get_thr_growth_rates(conn: sqlite3.Connection) -> dict:
-    totals = conn.execute(
-        "SELECT COALESCE(SUM(views),0) as views, COALESCE(SUM(likes),0) as likes, "
-        "COALESCE(SUM(replies),0) as replies FROM thr_submissions"
-    ).fetchone()
-    current_views = totals["views"]
-    current_likes = totals["likes"]
-    current_replies = totals["replies"]
-
-    rates = {}
-    for label, hours in [("24h", 24), ("7d", 168), ("30d", 720)]:
-        row = conn.execute(
-            """SELECT SUM(views) as views, SUM(likes) as likes, SUM(replies) as replies
-               FROM thr_snapshots WHERE polled_at = (
-                   SELECT polled_at FROM thr_snapshots
-                   WHERE polled_at <= datetime('now', ? || ' hours')
-                   ORDER BY polled_at DESC LIMIT 1
-               )""",
-            (str(-hours),),
-        ).fetchone()
-        past_views = row["views"] if row and row["views"] is not None else None
-        past_likes = row["likes"] if row and row["likes"] is not None else None
-        past_replies = row["replies"] if row and row["replies"] is not None else None
-        rates[label] = {
-            "views_per_day": _calc_growth_rate(current_views, past_views, hours),
-            "faves_per_day": _calc_growth_rate(current_likes, past_likes, hours),
-            "comments_per_day": _calc_growth_rate(current_replies, past_replies, hours),
-        }
-    return rates
+    return growth.rates(conn, "thr", {"views_per_day": "views", "faves_per_day": "likes", "comments_per_day": "replies"})
 
 
 def get_thr_submission_growth_rates(conn: sqlite3.Connection, submission_id: str) -> dict:

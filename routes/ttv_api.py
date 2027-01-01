@@ -206,7 +206,7 @@ async def ttv_auth_callback(request: Request, code: str = "", state: str = "", e
         return _page("Wrong Twitch account",
                      f"That approval came from {who['login'] if who else 'another account'}, not {creds.get('ttv_channel')}."
                      " Nothing was saved. Sign in to Twitch as the channel's owner and try again.", False)
-    save_tokens(client, aid, is_default)
+    save_tokens(client, aid, is_default, signed_in=True)
     config.save_settings({_key("ttv_login", aid, is_default): who["login"]})
     return _page("Twitch connected", "Followers, subscribers and Bits appear after the next poll.", True)
 

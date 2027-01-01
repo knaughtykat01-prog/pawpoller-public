@@ -13,6 +13,7 @@ Key differences from other platforms:
 
 from __future__ import annotations
 import json
+from database import growth
 from database.scope import account_clause  # optional `account_id = ?` WHERE-injection
 import sqlite3
 from datetime import datetime, timezone
@@ -263,39 +264,8 @@ def _calc_growth_rate(current: int, past: int | None, hours: int) -> float | Non
 
 
 def get_wp_growth_rates(conn: sqlite3.Connection) -> dict:
-    totals = conn.execute(
-        "SELECT COALESCE(SUM(reads),0) as reads, COALESCE(SUM(votes),0) as votes, "
-        "COALESCE(SUM(comments_count),0) as comments, COALESCE(SUM(num_lists),0) as lists "
-        "FROM wp_submissions"
-    ).fetchone()
-    current_reads = totals["reads"]
-    current_votes = totals["votes"]
-    current_comments = totals["comments"]
-    current_lists = totals["lists"]
-
-    rates = {}
-    for label, hours in [("24h", 24), ("7d", 168), ("30d", 720)]:
-        row = conn.execute(
-            """SELECT SUM(reads) as reads, SUM(votes) as votes,
-                      SUM(comments_count) as comments, SUM(num_lists) as lists
-               FROM wp_snapshots WHERE polled_at = (
-                   SELECT polled_at FROM wp_snapshots
-                   WHERE polled_at <= datetime('now', ? || ' hours')
-                   ORDER BY polled_at DESC LIMIT 1
-               )""",
-            (str(-hours),),
-        ).fetchone()
-        past_reads = row["reads"] if row and row["reads"] is not None else None
-        past_votes = row["votes"] if row and row["votes"] is not None else None
-        past_comments = row["comments"] if row and row["comments"] is not None else None
-        past_lists = row["lists"] if row and row["lists"] is not None else None
-        rates[label] = {
-            "reads_per_day": _calc_growth_rate(current_reads, past_reads, hours),
-            "votes_per_day": _calc_growth_rate(current_votes, past_votes, hours),
-            "comments_per_day": _calc_growth_rate(current_comments, past_comments, hours),
-            "lists_per_day": _calc_growth_rate(current_lists, past_lists, hours),
-        }
-    return rates
+    return growth.rates(conn, "wp", {
+        "reads_per_day": "reads", "votes_per_day": "votes", "comments_per_day": "comments_count", "lists_per_day": "num_lists"})
 
 
 def get_wp_submission_growth_rates(conn: sqlite3.Connection, submission_id: int) -> dict:

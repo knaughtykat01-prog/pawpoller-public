@@ -65,26 +65,29 @@ def _get_or_create_client(creds: dict) -> FnClient:
     else:
         _fn_client.username = creds.get("fn_username", "")
         _fn_client.password = creds.get("fn_password", "")
-        if creds.get("fn_refresh_token"):
-            _fn_client.refresh_token = creds["fn_refresh_token"]
+        # This account's own, even when it has none: never the login, token or user of the account checked before it.
+        _fn_client.refresh_token = _fn_client.stored_refresh = creds.get("fn_refresh_token", "")
+        _fn_client.access_token = creds.get("fn_access_token", "")
+        _fn_client._token_expiry, _fn_client._user = 0.0, None
     return loop_bound.pin(_fn_client)
 
 
-def _persist_tokens(client: FnClient, is_default: bool) -> None:
+def _persist_tokens(client: FnClient, account_id: int, is_default: bool) -> None:
     """FN rotates the refresh token on every refresh — persist it (and the access
-    token) so the next cycle doesn't have to fall back to a password login. Only
-    the default account writes the flat keys (multi-account token persistence is
-    a later refinement)."""
-    if not is_default:
-        return
+    token) so the next cycle doesn't have to fall back to a password login. Every
+    account, on its own keys: the login it replaced is spent."""
     upd = {}
     if client.refresh_token:
         upd["fn_refresh_token"] = client.refresh_token
     if client.access_token:
         upd["fn_access_token"] = client.access_token
     if upd:
+        def keys(d):
+            return {config.account_setting_key(account_id, k, is_default): v for k, v in d.items()}
         try:
-            config.save_settings(upd, renewed=True)
+            if not config.save_settings(keys(upd), renewed=True, expect=keys({"fn_refresh_token": client.stored_refresh})):
+                logger.info("fn: a newer sign-in was saved during the poll, so the renewed one was not stored")
+            client.stored_refresh = client.refresh_token
         except Exception:
             logger.debug("fn token persist failed", exc_info=True)
 
@@ -97,6 +100,7 @@ async def run_fn_poll_cycle(account_id: int | None = None, force_full: bool = Fa
     try:
         if account_id is None:
             account_id = accounts_db.get_default_account_id(_ac, "fn", create=True)
+            assert account_id is not None      # create=True: there is always one
         account_row = accounts_db.get_account(_ac, account_id)
     finally:
         _ac.close()
@@ -125,7 +129,7 @@ async def run_fn_poll_cycle(account_id: int | None = None, force_full: bool = Fa
         name = await client.validate_session()
         if not name:
             raise ValueError("FurryNetwork auth failed -- check the email + password")
-        _persist_tokens(client, is_default)
+        _persist_tokens(client, account_id, is_default)
 
         _update_fn_progress("searching", message="Fetching submission list...")
         post_items = await client.get_all_post_uris()
@@ -134,6 +138,7 @@ async def run_fn_poll_cycle(account_id: int | None = None, force_full: bool = Fa
         if not post_items:
             _update_fn_progress("complete", message="No FurryNetwork submissions found.")
             await capture_followers(client, account_id, conn)
+            _persist_tokens(client, account_id, is_default)
             fn_queries.finish_fn_poll_log(conn, log_id, "success",
                                           duration_seconds=time.time() - start_time, **stats)
             conn.commit()
@@ -142,6 +147,7 @@ async def run_fn_poll_cycle(account_id: int | None = None, force_full: bool = Fa
         _update_fn_progress("fetching_details",
                             message=f"Parsing details for {len(post_items)} submissions...")
         details = await client.get_post_details_batch(post_items)
+        _persist_tokens(client, account_id, is_default)         # the fetches may have renewed it again
 
         new_activity_details: list[dict] = []
         poll_ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
@@ -168,6 +174,7 @@ async def run_fn_poll_cycle(account_id: int | None = None, force_full: bool = Fa
         conn.commit()
 
         await capture_followers(client, account_id, conn)
+        _persist_tokens(client, account_id, is_default)
 
         if is_first:
             logger.info("First fn poll for account %s -- suppressing %d activity notifications",
@@ -201,6 +208,7 @@ async def run_fn_poll_cycle(account_id: int | None = None, force_full: bool = Fa
         duration = time.time() - start_time
         _update_fn_progress("error", message=describe_error(e))
         logger.error("fn poll failed: %s", describe_error(e), exc_info=True)
+        _persist_tokens(client, account_id, is_default)         # even a failed cycle may have renewed it
         if conn and log_id:
             fn_queries.finish_fn_poll_log(conn, log_id, "error", error_message=describe_error(e),
                                           duration_seconds=duration, **stats)

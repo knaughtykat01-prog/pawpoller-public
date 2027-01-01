@@ -58,9 +58,10 @@ def _poster(creds, owner_by_token):
     p._resolve_creds = lambda *a, **k: dict(creds)
     p._client = _FakeClient(creds.get("da_target_user", ""), owner_by_token)
 
-    def _save(platform, values):
+    def _save(platform, values, was=None):
         saved.append(values)
         creds.update(values)          # mirrors settings being written back
+        return True
 
     p._save_creds = _save
     p.saved = saved

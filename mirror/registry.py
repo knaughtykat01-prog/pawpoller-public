@@ -143,6 +143,7 @@ _RULES += [
     _srv("comments", "Poll output (Inkbunny)."),
     _srv("fa_comments", "Poll output (FurAffinity)."),
     _srv("platform_comments", "Poll output, all platforms."),
+    _srv("others_posts", "Poll output by other people, moved out of the site tables on the install that polls."),
     _srv("xp_ledger", "XP awards (spec 050): swept from the server's own posting_log; the server's ledger is the truth (FR-008)."),
     _srv("xp_state", "XP sweep watermark + backfill marker (spec 050)."),
     _srv("xp_rewards", "Rewards unlocked from the server's ledger (spec 051); the server's copy is the truth."),

@@ -329,20 +329,21 @@ async def _run(kind, client, creds) -> dict:
     raise ValueError(f"unknown probe kind {kind}")
 
 
-def _persist_rotation(platform, client, account_id, is_default):
-    """A successful test that rotated the refresh token must write it back to THIS account."""
+def _persist_rotation(platform, client, account_id, is_default, creds):
+    """A test that rotated the refresh token must write it back to THIS account, whatever the test then said."""
     try:
         if platform == "sc":
             from polling.sc_poller import _persist_tokens
             _persist_tokens(client, account_id, is_default)
         elif platform == "fn":
             new_refresh = getattr(client, "refresh_token", "") or ""
-            if new_refresh:
-                upd = {config.account_setting_key(account_id, "fn_refresh_token", is_default): new_refresh}
+            if new_refresh and new_refresh != creds.get("fn_refresh_token", ""):
+                key = config.account_setting_key(account_id, "fn_refresh_token", is_default)
+                upd = {key: new_refresh}
                 acc = getattr(client, "access_token", "") or ""
                 if acc:
                     upd[config.account_setting_key(account_id, "fn_access_token", is_default)] = acc
-                config.save_settings(upd, renewed=True)
+                config.save_settings(upd, renewed=True, expect={key: creds.get("fn_refresh_token", "")})
     except Exception:
         logger.debug("%s token persist after test failed", platform, exc_info=True)
 
@@ -365,12 +366,12 @@ async def probe_account(platform: str, creds: dict, account_id: int, is_default:
             verdict = await asyncio.wait_for(_run(kind, client, creds), _TEST_CAP.get(platform))
         except asyncio.TimeoutError:
             return _error(f"{_LABELS.get(platform, platform)} isn't responding right now. Try again in a few minutes.")
-        if rotates and verdict.get("status") == "ok":
-            _persist_rotation(platform, client, account_id, is_default)
         return verdict
     except Exception as e:
         return _classify_exc(platform, e)
     finally:
+        if rotates:
+            _persist_rotation(platform, client, account_id, is_default, creds)
         close = getattr(client, "close", None)
         if close is not None:
             try:

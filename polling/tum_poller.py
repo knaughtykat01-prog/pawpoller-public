@@ -21,7 +21,7 @@ from polling import loop_bound
 from clients.tum.client import TumClient
 from database.db import get_connection
 from polling.notifications import describe_error
-from database import tum_queries
+from database import others_posts, tum_queries
 from polling import notifications
 from polling.site_turns import site_turn
 
@@ -134,7 +134,9 @@ async def run_tum_poll_cycle(account_id: int | None = None, force_full: bool = F
 
         # Step 2: Discover posts
         _update_tum_progress("searching", message="Fetching post list...")
-        post_items = await client.get_all_post_uris()
+        listed = await client.get_all_post_uris()
+        others_posts.set_aside(conn, "tum", account_id, name, [i["post_uri"] for i in listed if i.get("reblog")])
+        post_items = [i for i in listed if not i.get("reblog")]
         stats["submissions_found"] = len(post_items)
         logger.info("TUM: Found %d posts", len(post_items))
 

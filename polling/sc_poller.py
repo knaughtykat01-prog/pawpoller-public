@@ -80,13 +80,14 @@ def _get_or_create_client(creds: dict) -> ScClient:
     else:
         _sc_client.client_id = creds.get("sc_client_id", "")
         _sc_client.client_secret = creds.get("sc_client_secret", "")
-        if creds.get("sc_refresh_token") and creds["sc_refresh_token"] != _sc_client.refresh_token:
-            # A different account (or a re-authorised one): take its pair, forget the old expiry.
-            _sc_client.refresh_token = creds["sc_refresh_token"]
+        if creds.get("sc_refresh_token", "") != _sc_client.refresh_token:
+            # A different account (or a re-authorised one, or one with no login): take its pair, forget the old expiry.
+            _sc_client.refresh_token = creds.get("sc_refresh_token", "")
             _sc_client.access_token = creds.get("sc_access_token", "")
             _sc_client.expires_at = 0.0
             _sc_client._me = None
     _sc_client.tokens_changed = False
+    _sc_client.stored_refresh = creds.get("sc_refresh_token", "")
     return loop_bound.pin(_sc_client)
 
 
@@ -102,8 +103,10 @@ def _persist_tokens(client: ScClient, account_id: int, is_default: bool) -> None
         return
     upd = {config.account_setting_key(account_id, k, is_default): v for k, v in token_updates(client).items()}
     try:
-        config.save_settings(upd, renewed=True)
-        client.tokens_changed = False
+        was = {config.account_setting_key(account_id, "sc_refresh_token", is_default): client.stored_refresh}
+        if not config.save_settings(upd, renewed=True, expect=was):
+            logger.info("sc: a newer sign-in was saved meanwhile, so the renewed one was not stored (account %s)", account_id)
+        client.tokens_changed, client.stored_refresh = False, client.refresh_token
     except Exception:
         logger.debug("sc token persist failed", exc_info=True)
 

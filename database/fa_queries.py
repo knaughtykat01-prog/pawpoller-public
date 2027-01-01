@@ -18,6 +18,7 @@ fa_-prefixed tables. Key differences from the Inkbunny module:
 
 from __future__ import annotations
 import json
+from database import growth
 from database.scope import account_clause  # optional `account_id = ?` WHERE-injection
 import sqlite3
 from datetime import datetime, timezone
@@ -490,42 +491,8 @@ def _calc_growth_rate(current: int, past: int | None, hours: int) -> float | Non
 
 
 def get_fa_growth_rates(conn: sqlite3.Connection) -> dict:
-    """Aggregate FA growth rates for 24h, 7d, 30d.
-
-    Same approach as queries.get_growth_rates but without stat offsets --
-    FA does not track deleted/private submission stats separately.
-    """
-    totals = conn.execute(
-        "SELECT COALESCE(SUM(views),0) as views, COALESCE(SUM(favorites_count),0) as faves, "
-        "COALESCE(SUM(comments_count),0) as comments FROM fa_submissions"
-    ).fetchone()
-    # No offsets applied -- unlike IB, FA totals are used as-is.
-    current_views = totals["views"]
-    current_faves = totals["faves"]
-    current_comments = totals["comments"]
-
-    rates = {}
-    for label, hours in [("24h", 24), ("7d", 168), ("30d", 720)]:
-        # Find the nearest past snapshot timestamp and sum across all
-        # FA submissions at that timestamp. Same subquery pattern as IB.
-        row = conn.execute(
-            """SELECT SUM(views) as views, SUM(favorites_count) as faves, SUM(comments_count) as comments
-               FROM fa_snapshots WHERE polled_at = (
-                   SELECT polled_at FROM fa_snapshots
-                   WHERE polled_at <= datetime('now', ? || ' hours')
-                   ORDER BY polled_at DESC LIMIT 1
-               )""",
-            (str(-hours),),
-        ).fetchone()
-        past_views = row["views"] if row and row["views"] is not None else None
-        past_faves = row["faves"] if row and row["faves"] is not None else None
-        past_comments = row["comments"] if row and row["comments"] is not None else None
-        rates[label] = {
-            "views_per_day": _calc_growth_rate(current_views, past_views, hours),
-            "faves_per_day": _calc_growth_rate(current_faves, past_faves, hours),
-            "comments_per_day": _calc_growth_rate(current_comments, past_comments, hours),
-        }
-    return rates
+    return growth.rates(conn, "fa", {
+        "views_per_day": "views", "faves_per_day": "favorites_count", "comments_per_day": "comments_count"})
 
 
 def get_fa_submission_growth_rates(conn: sqlite3.Connection, submission_id: int) -> dict:

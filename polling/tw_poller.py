@@ -24,7 +24,7 @@ from clients.tw.client import TWClient
 from database.db import get_connection
 from polling.notifications import describe_error
 from polling.followers import capture_followers
-from database import tw_queries
+from database import others_posts, tw_queries
 from polling import notifications
 from polling.site_turns import site_turn
 
@@ -187,6 +187,7 @@ async def run_tw_poll_cycle(account_id: int | None = None, force_full: bool = Fa
     try:
         conn = get_connection()
         log_id = tw_queries.start_tw_poll_log(conn, account_id)
+        others_posts.set_aside(conn, "tw", account_id, client.target_user)   # before the sign-in, so a dead one can't block it
 
         # Step 1: Validate credentials for the active backend. The official X API
         # backend polls with a Bearer token and needs NO cookies, so only require

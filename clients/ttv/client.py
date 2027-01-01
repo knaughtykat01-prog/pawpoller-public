@@ -153,6 +153,8 @@ class TtvClient:
         self.user_id = str(user_id or "")
         self.access_token = access_token or ""
         self.refresh_token = refresh_token or ""
+        # The refresh token settings held when this client was given its login: a renewal is stored only over that one.
+        self.stored_refresh = self.refresh_token
         self.token_expires_at = float(token_expires_at or 0)
         self.tokens_changed = False          # the poller saves a renewed user token when this is set
         self._client: httpx.AsyncClient | None = None

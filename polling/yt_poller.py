@@ -77,13 +77,14 @@ def _get_or_create_client(creds: dict) -> YtClient:
     else:
         _yt_client.client_id = creds.get("yt_client_id", "")
         _yt_client.client_secret = creds.get("yt_client_secret", "")
-        if creds.get("yt_refresh_token") and creds["yt_refresh_token"] != _yt_client.refresh_token:
-            # A different account (or a re-authorised one): take its pair, forget the old expiry.
-            _yt_client.refresh_token = creds["yt_refresh_token"]
+        if creds.get("yt_refresh_token", "") != _yt_client.refresh_token:
+            # A different account (or a re-authorised one, or one with no login): take its pair, forget the old expiry.
+            _yt_client.refresh_token = creds.get("yt_refresh_token", "")
             _yt_client.access_token = creds.get("yt_access_token", "")
             _yt_client.expires_at = 0.0
             _yt_client._channel = None
     _yt_client.tokens_changed = False
+    _yt_client.stored_refresh = creds.get("yt_refresh_token", "")
     return loop_bound.pin(_yt_client)
 
 
@@ -99,8 +100,10 @@ def _persist_tokens(client: YtClient, account_id: int, is_default: bool) -> None
         return
     upd = {config.account_setting_key(account_id, k, is_default): v for k, v in token_updates(client).items()}
     try:
-        config.save_settings(upd, renewed=True)
-        client.tokens_changed = False
+        was = {config.account_setting_key(account_id, "yt_refresh_token", is_default): client.stored_refresh}
+        if not config.save_settings(upd, renewed=True, expect=was):
+            logger.info("yt: a newer sign-in was saved meanwhile, so the renewed one was not stored (account %s)", account_id)
+        client.tokens_changed, client.stored_refresh = False, client.refresh_token
     except Exception:
         logger.debug("yt token persist failed", exc_info=True)
 

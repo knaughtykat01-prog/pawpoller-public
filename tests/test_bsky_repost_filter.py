@@ -5,7 +5,9 @@ item's `post` is the original author's, so its stats aren't the actor's and must
 be skipped. Pinned posts (reasonPin) are the actor's own and are kept.
 """
 
-from clients.bsky.client import _is_repost_item, _post_mentions_did, BskyClient
+import asyncio
+
+from clients.bsky.client import _is_repost_item, BskyClient
 
 
 def test_repost_item_is_skipped():
@@ -40,15 +42,27 @@ def test_missing_or_malformed_reason():
     assert _is_repost_item({"reason": "weird"}) is False
 
 
-# ── Tagged reposts + content-type detection (Post/Reply/Quote/Repost) ──
+# ── Reposts that mention the account + content-type detection (Post/Reply/Quote) ──
 
-def test_post_mentions_did():
-    post = {"record": {"facets": [
-        {"features": [{"$type": "app.bsky.richtext.facet#mention", "did": "did:plc:me"}]}]}}
-    assert _post_mentions_did(post, "did:plc:me") is True
-    assert _post_mentions_did(post, "did:plc:other") is False
-    assert _post_mentions_did(post, "") is False
-    assert _post_mentions_did({}, "did:plc:me") is False
+def test_a_repost_is_dropped_even_when_it_mentions_the_account():
+    """XOTHERSCLEAN: its likes are the original author's, so it is never listed."""
+    mention = {"facets": [{"features": [{"$type": "app.bsky.richtext.facet#mention", "did": "did:plc:me"}]}]}
+    pages = [{"feed": [
+        {"post": {"uri": "own", "record": {"text": "mine"}}},
+        {"post": {"uri": "tagged", "record": mention}, "reason": {"$type": "app.bsky.feed.defs#reasonRepost"}},
+        {"post": {"uri": "pinned", "record": {}}, "reason": {"$type": "app.bsky.feed.defs#reasonPin"}},
+    ]}]
+    c = BskyClient("me.bsky.social", "pw")
+    c._did = "did:plc:me"
+
+    async def signed_in():
+        return True
+
+    async def fake_get_json(url, params=None):
+        return pages.pop(0)
+
+    c.ensure_logged_in, c._get_json = signed_in, fake_get_json
+    assert [p["post_uri"] for p in asyncio.run(c.get_all_post_uris())] == ["own", "pinned"]
 
 
 def _bsky_client():

@@ -122,10 +122,14 @@ def save_fresh_cookies(client: AO3Client, account_id: int, is_default: bool) -> 
     AO3's session cookie lapses two weeks after the last visit, so keeping the renewed copy keeps a
     pasted sign-in alive for as long as polling runs."""
     try:
+        def keys(d):
+            return {config.account_setting_key(account_id, f, is_default): v for f, v in d.items()}
+        was = client.stored_cookies()          # before fresh_cookies() moves on to the renewed ones
         fresh = client.fresh_cookies()
-        if fresh:
-            config.save_settings({config.account_setting_key(account_id, f, is_default): v
-                                  for f, v in fresh.items()}, renewed=True)
+        if fresh and not config.save_settings(keys(fresh), renewed=True, expect=keys(was)):
+            logger.info("AO3: a newer sign-in was saved meanwhile, so the renewed cookie was not stored (account %s)",
+                        account_id)
+        elif fresh:
             logger.info("AO3: stored the renewed sign-in cookie for account %s", account_id)
     except Exception:
         logger.warning("AO3: couldn't store the renewed sign-in cookie", exc_info=True)

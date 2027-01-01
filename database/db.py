@@ -1510,6 +1510,8 @@ def _run_migrations(conn: sqlite3.Connection) -> None:
     # sources incl. the legacy IB/FA comment tables). Additive, idempotent.
     from database import inbox_queries as _inbox
     _inbox.ensure_inbox_tables(conn)
+    from database import others_posts as _others_posts
+    _others_posts.ensure_table(conn)
 
     # Migration: is_own on all three comment tables (2.192.0). A comment written
     # by the posting account is not engagement — it must not count as a new

@@ -254,6 +254,10 @@ class AO3Client:
     async def __aexit__(self, *exc):
         await self.close()
 
+    def stored_cookies(self) -> dict:
+        """The sign-in cookies this client was last given (or last reported as renewed), by credential field."""
+        return {"ao3_session_cookie": self._session_cookie, "ao3_remember_token": self._remember_token}
+
     def fresh_cookies(self) -> dict:
         """Cookies AO3 renewed since the last call, as credential fields to store.
 

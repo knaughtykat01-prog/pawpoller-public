@@ -267,6 +267,7 @@ _TABLES = (
     T("comments", "Your audience", "Comments on your Inkbunny work, and who wrote them.", names=("username",)),
     T("fa_comments", "Your audience", "Comments on your FurAffinity work, and who wrote them.", names=("username",)),
     T("platform_comments", "Your audience", "Comments from the other sites, and who wrote them.", names=("author",)),
+    T("others_posts", "Your audience", "Other people's posts that were once stored as yours, and the replies to them.", names=("people",)),
     # confidential — boards
     T("trello_boards", "Your boards", "Your Trello boards."),
     T("trello_lists", "Your boards", "The lists on your boards."),

@@ -85,7 +85,7 @@ class TumblrPoster(PlatformPoster):
                     raise TumError(f"Tumblr sign-in is for {who['name'] or 'another user'}, who doesn't own {blog} "
                                    "— press Connect again as the blog's owner")
                 fresh["tum_oauth2_user"] = who["name"]
-                self._save_creds("tum", fresh)     # the old refresh token may be spent: store the new one now
+                self._save_creds("tum", fresh, was={"tum_oauth2_refresh_token": creds["tum_oauth2_refresh_token"]})   # the old refresh token may be spent: store the new one now
                 access = fresh["tum_oauth2_access_token"]
         return TumWriter(blog, access_token=access, consumer_key=creds.get("tum_api_key", ""),
                          consumer_secret=creds.get("tum_consumer_secret", ""),

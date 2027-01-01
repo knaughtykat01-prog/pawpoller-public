@@ -280,9 +280,8 @@ CFG_BSKY = {"id_col": "submission_id", "title_col": "title",
 
 
 def test_discovered_drops_reposts_of_other_peoples_posts():
-    """X and Bluesky keep a repost when it tags the account — a post ABOUT you, worth
-    counting, but not your work. Offering them for import filled an artist's Library
-    with other people's posts (backlog TAGREPOST)."""
+    """A repost an older check stored is not your work. Offering them for import filled an
+    artist's Library with other people's posts (backlog TAGREPOST)."""
     rows_tw = [
         {"submission_id": "1", "title": "My tweet", "content_type": "tweet", "posted_at": "2026-03-03"},
         {"submission_id": "2", "title": "Someone tagged me", "content_type": "retweet", "posted_at": "2026-03-04"},

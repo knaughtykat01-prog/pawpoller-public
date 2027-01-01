@@ -116,6 +116,7 @@ _UNSAFE = {
     "markdown": "[]()",      # [name](url)
     "dtext": '"`',           # "name":url, `code`
     "angle": "<>",           # <da:handle>, and DA/SF swallow raw HTML
+    "unlinked": "[]<>",      # a name on its own: no tag or link can start, and "Name (Alt)" keeps its brackets
 }
 
 
@@ -191,7 +192,7 @@ def _render_link(artist: dict, platform: str, name: str) -> str:
     """
     key, handle = _pick_handle(artist, platform)
     if not handle:
-        return _clean(name, "dtext" if platform == "e621" else "angle")
+        return _clean(name, _BARE_KIND.get(platform, "angle"))
     url = _url_safe(profile_url(artist, platform))
 
     # --- FurAffinity: BBCode. :iconslug: renders the avatar plus a linked name.
@@ -430,8 +431,8 @@ def artist_tag(artist: dict | None, *, prefer_handle: bool = False) -> str:
 ROLES = ("commissioner", "owner", "collaborator")
 
 # What each site's markup would break on, for a name that is NOT linked.
-_BARE_KIND = {"fa": "bbcode", "ib": "bbcode", "ws": "markdown", "fn": "markdown",
-              "ik": "markdown", "e621": "dtext", "fbr": "markdown"}
+_BARE_KIND = {"fa": "bbcode", "ib": "bbcode", "ws": "unlinked", "fn": "unlinked",
+              "ik": "unlinked", "e621": "dtext", "fbr": "unlinked"}
 
 
 def _mention_ok(person: dict | None, platform: str) -> bool:

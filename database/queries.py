@@ -14,6 +14,7 @@ This module is the primary query layer for the Inkbunny platform. It covers:
 
 from __future__ import annotations
 import json
+from database import growth
 from database.scope import account_clause  # optional `account_id = ?` WHERE-injection
 import sqlite3
 from datetime import datetime, timezone
@@ -544,54 +545,8 @@ def _calc_growth_rate(current: int, past: int | None, hours: int) -> float | Non
 
 
 def get_growth_rates(conn: sqlite3.Connection) -> dict:
-    """Aggregate growth rates across all submissions for 24h, 7d, 30d.
-
-    For each time window, the function:
-    1. Takes current totals from the submissions table (plus offsets).
-    2. Finds the nearest past snapshot: the inner subquery selects the single
-       polled_at timestamp that is closest to (but not after) the target
-       boundary (e.g. 24 hours ago). The outer query then sums all snapshot
-       values at that exact timestamp to get the portfolio-wide past totals.
-    3. Applies _calc_growth_rate to compute the normalised daily rate.
-
-    The offset constants are added to both current and past values so the
-    growth rate reflects the true portfolio including deleted/private subs.
-    """
-    import config
-    totals = conn.execute(
-        "SELECT COALESCE(SUM(views),0) as views, COALESCE(SUM(favorites_count),0) as faves, "
-        "COALESCE(SUM(comments_count),0) as comments FROM submissions"
-    ).fetchone()
-    # Current values include offsets for deleted/private submissions.
-    current_views = totals["views"] + config.VIEWS_OFFSET
-    current_faves = totals["faves"] + config.FAVORITES_OFFSET
-    current_comments = totals["comments"] + config.COMMENTS_OFFSET
-
-    rates = {}
-    for label, hours in [("24h", 24), ("7d", 168), ("30d", 720)]:
-        # Find the snapshot timestamp nearest to (now - hours). The inner
-        # SELECT finds the single closest polled_at that is at or before the
-        # boundary. The outer SELECT then sums all snapshot metrics at that
-        # exact timestamp across all submissions.
-        row = conn.execute(
-            """SELECT SUM(views) as views, SUM(favorites_count) as faves, SUM(comments_count) as comments
-               FROM snapshots WHERE polled_at = (
-                   SELECT polled_at FROM snapshots
-                   WHERE polled_at <= datetime('now', ? || ' hours')
-                   ORDER BY polled_at DESC LIMIT 1
-               )""",
-            (str(-hours),),
-        ).fetchone()
-        # Past values also need offsets so the delta calculation is consistent.
-        past_views = (row["views"] + config.VIEWS_OFFSET) if row and row["views"] is not None else None
-        past_faves = (row["faves"] + config.FAVORITES_OFFSET) if row and row["faves"] is not None else None
-        past_comments = (row["comments"] + config.COMMENTS_OFFSET) if row and row["comments"] is not None else None
-        rates[label] = {
-            "views_per_day": _calc_growth_rate(current_views, past_views, hours),
-            "faves_per_day": _calc_growth_rate(current_faves, past_faves, hours),
-            "comments_per_day": _calc_growth_rate(current_comments, past_comments, hours),
-        }
-    return rates
+    return growth.rates(conn, "ib", {
+        "views_per_day": "views", "faves_per_day": "favorites_count", "comments_per_day": "comments_count"})
 
 
 def get_submission_growth_rates(conn: sqlite3.Connection, submission_id: int) -> dict:

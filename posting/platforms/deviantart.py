@@ -170,9 +170,9 @@ class DeviantArtPoster(PlatformPoster):
             # PlatformPoster._save_creds for the full account of the incident.
             new_refresh = data.get("refresh_token", "")
             if new_refresh and new_refresh != refresh_token:
-                self._save_creds("da", {"da_refresh_token": new_refresh})
-                logger.info("DA: stored the rotated refresh token for account %s",
-                            self.account_id)
+                if self._save_creds("da", {"da_refresh_token": new_refresh}, was={"da_refresh_token": refresh_token}):
+                    logger.info("DA: stored the rotated refresh token for account %s",
+                                self.account_id)
             # Fingerprint what is now STORED, so the next call sees no change.
             self._cred_fp = self._fingerprint(
                 client_id, client_secret, new_refresh or refresh_token)

@@ -12,7 +12,7 @@ import pytest
 
 from clients.mast.client import (
     MastClient, _strip_html, _normalise_instance,
-    _status_mentions_account, _safe_int, detect_flavour,
+    _safe_int, detect_flavour,
 )
 
 
@@ -99,16 +99,8 @@ def test_parse_status_reply_and_media():
     assert d["rating"] == "Mature"
 
 
-def test_status_mentions_account():
-    s = _status(mentions=[{"id": "42", "acct": "me"}])
-    assert _status_mentions_account(s, "42") is True
-    assert _status_mentions_account(s, "7") is False
-    assert _status_mentions_account(s, "") is False
-
-
-def test_get_all_post_uris_drops_untagged_reblog_keeps_tagged():
-    """A boost is dropped unless the account is @-mentioned in the boosted post;
-    when kept, it's flagged content_type='repost' and tracks the ORIGINAL."""
+def test_get_all_post_uris_drops_every_reblog():
+    """XOTHERSCLEAN: a boost's numbers are the original author's, also when it mentions the account."""
     c = MastClient(instance_url="https://m.example", access_token="t")
     c._account_id = "1"
     c._logged_in = True
@@ -132,10 +124,5 @@ def test_get_all_post_uris_drops_untagged_reblog_keeps_tagged():
 
     items, details = asyncio.run(_run())
     uris = {i["post_uri"] for i in items}
-    assert uris == {"uri-own", "uri-orig-tagged"}     # untagged boost dropped
-    repost = next(i for i in items if i["post_uri"] == "uri-orig-tagged")
-    assert repost.get("content_type") == "repost"
-
-    by_uri = {d["post_uri"]: d for d in details}
-    assert by_uri["uri-orig-tagged"]["content_type"] == "repost"
-    assert by_uri["uri-own"]["content_type"] == "post"
+    assert uris == {"uri-own"}
+    assert [d["content_type"] for d in details] == ["post"]

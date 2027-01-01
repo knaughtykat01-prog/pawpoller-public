@@ -56,7 +56,8 @@ def test_class_counts_match_the_spec(conn):
     # +4 in spec 062: Toyhouse's trio via PLATFORM_PREFIXES + th_characters (poll output).
     # +1 in spec 062 Amendment B: th_character_totals (poll output, the dashboard chart).
     # +5 in spec 084: Patreon's trio via PLATFORM_PREFIXES + supporter_snapshots / supporter_tier_snapshots.
-    assert counts["SRV"] == 116
+    # +1 in 4.93.10: others_posts, moved out of the site tables by the install that polls.
+    assert counts["SRV"] == 117
     # The spec's §1 says 25 but enumerates 26; two of those (posting_queue,
     # posting_log) are reclassified HANDOFF here for the reasons in the module
     # docstring, leaving 24 that actually travel as shared rows.

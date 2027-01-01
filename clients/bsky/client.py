@@ -76,19 +76,6 @@ def _is_repost_item(item: dict) -> bool:
     return "reasonRepost" in (reason.get("$type") or "")
 
 
-def _post_mentions_did(post: dict, did: str) -> bool:
-    """True if *did* is @-mentioned in the post's rich-text facets. Used to keep
-    reposts that actually tag the account (mirrors the X poller)."""
-    if not did:
-        return False
-    record = (post or {}).get("record", {}) or {}
-    for facet in record.get("facets", []) or []:
-        for feat in facet.get("features", []) or []:
-            if feat.get("$type") == "app.bsky.richtext.facet#mention" and feat.get("did") == did:
-                return True
-    return False
-
-
 def _registry_dids(handles) -> dict[str, str]:
     """Stored DIDs for People-registry handles. Never raises — no DB is no DIDs."""
     try:
@@ -361,13 +348,11 @@ class BskyClient:
                 break
 
             for item in feed:
-                # Reposts are dropped UNLESS the account is tagged in them (then
-                # they're kept and flagged so they show as a "Repost"). Their
-                # stats are the original author's — mirrors the X poller.
-                is_repost = _is_repost_item(item)
-                post = item.get("post", {})
-                if is_repost and not _post_mentions_did(post, self._did):
+                # Never a repost: its stats are the original author's. A repost of the
+                # account's own post needs nothing either, the post is in the feed itself.
+                if _is_repost_item(item):
                     continue
+                post = item.get("post", {})
                 uri = post.get("uri", "")
                 if uri and uri not in seen_uris:
                     seen_uris.add(uri)
@@ -375,10 +360,7 @@ class BskyClient:
                     record = post.get("record", {})
                     text = record.get("text", "")
                     title = text[:80] + ("..." if len(text) > 80 else "") if text else ""
-                    entry = {"post_uri": uri, "title": title}
-                    if is_repost:
-                        entry["content_type"] = "repost"   # threaded through to upsert
-                    all_posts.append(entry)
+                    all_posts.append({"post_uri": uri, "title": title})
 
             cursor = data.get("cursor")
             if not cursor:
@@ -439,12 +421,7 @@ class BskyClient:
                         post_data = post_map.get(item["post_uri"])
                         if not post_data:
                             continue        # MISSINGEMPTY: not in the answer, so its stored numbers stay
-                        detail = self._parse_post(post_data)
-                        # Repost flag is known only at discovery (feed reason) —
-                        # override the parsed type so it shows as a "Repost".
-                        if item.get("content_type"):
-                            detail["content_type"] = item["content_type"]
-                        details.append(detail)
+                        details.append(self._parse_post(post_data))
                 else:
                     # MISSINGEMPTY: a failed batch is skipped. Zeros written here read as a drop to 0, and the
                     # next poll then announced every like as new.
@@ -512,8 +489,7 @@ class BskyClient:
         record = post.get("record", {})
         text = record.get("text", "")
 
-        # Determine content type. A repost flag (set at discovery) overrides this
-        # later in get_post_details_batch; here we tell apart reply/quote/post.
+        # Determine content type: reply, quote or post.
         embed = post.get("embed", {})
         embed_type = embed.get("$type", "") if isinstance(embed, dict) else ""
         has_media = bool(embed_type)

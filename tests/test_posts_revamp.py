@@ -180,7 +180,7 @@ class TestSummary:
     def test_this_month_vs_last_in_the_operators_zone(self, db_conn, monkeypatch):
         monkeypatch.setattr(config, "display_zone", lambda: timezone.utc)
         now = datetime.now(timezone.utc)
-        this_month = now.replace(day=1, hour=1).strftime("%Y-%m-%d %H:%M:%S")
+        this_month = now.strftime("%Y-%m-%d %H:%M:%S")          # today: on the 31st the 1st is not in "the last 30 days"
         last_month = (now.replace(day=1) - timedelta(days=3)).strftime("%Y-%m-%d %H:%M:%S")
         a = _post(db_conn, "this month, best", created=this_month)
         _pub(db_conn, a, "bsky", ext="at://s/1")

@@ -11,6 +11,7 @@ Key differences from other platforms:
 
 from __future__ import annotations
 import json
+from database import growth
 from database.scope import account_clause  # optional `account_id = ?` WHERE-injection
 import sqlite3
 from datetime import datetime, timezone
@@ -226,27 +227,7 @@ def _calc_growth_rate(current: int, past: int | None, hours: int) -> float | Non
 
 
 def get_tum_growth_rates(conn: sqlite3.Connection) -> dict:
-    totals = conn.execute(
-        "SELECT COALESCE(SUM(notes),0) as notes FROM tum_submissions"
-    ).fetchone()
-    current_notes = totals["notes"]
-
-    rates = {}
-    for label, hours in [("24h", 24), ("7d", 168), ("30d", 720)]:
-        row = conn.execute(
-            """SELECT SUM(notes) as notes
-               FROM tum_snapshots WHERE polled_at = (
-                   SELECT polled_at FROM tum_snapshots
-                   WHERE polled_at <= datetime('now', ? || ' hours')
-                   ORDER BY polled_at DESC LIMIT 1
-               )""",
-            (str(-hours),),
-        ).fetchone()
-        past_notes = row["notes"] if row and row["notes"] is not None else None
-        rates[label] = {
-            "notes_per_day": _calc_growth_rate(current_notes, past_notes, hours),
-        }
-    return rates
+    return growth.rates(conn, "tum", {"notes_per_day": "notes"})
 
 
 def get_tum_submission_growth_rates(conn: sqlite3.Connection, submission_id: str) -> dict:

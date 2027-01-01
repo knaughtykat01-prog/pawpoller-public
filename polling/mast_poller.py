@@ -24,7 +24,7 @@ from clients.mast.client import MastClient
 from database.db import get_connection
 from polling.notifications import describe_error
 from polling.followers import capture_followers
-from database import mast_queries
+from database import mast_queries, others_posts
 from polling import notifications
 from polling.site_turns import site_turn
 
@@ -141,6 +141,7 @@ async def run_mast_poll_cycle(account_id: int | None = None, force_full: bool = 
         handle = await client.validate_session()
         if not handle:
             raise ValueError("Mastodon login failed -- check instance URL and access token")
+        others_posts.set_aside(conn, "mast", account_id, handle.strip("@").split("@")[0])   # stored without the server
 
         # Step 2: Discover statuses
         _update_mast_progress("searching", message="Fetching status list...")

@@ -115,6 +115,8 @@ class ScClient:
         self.client_secret = client_secret
         self.access_token = access_token
         self.refresh_token = refresh_token
+        # The refresh token settings held when this client was given its login: a renewal is stored only over that one.
+        self.stored_refresh = refresh_token
         # Wall-clock expiry (settings carry it across processes); 0 = unknown → refresh first.
         self.expires_at = float(expires_at or 0.0)
         self._client: httpx.AsyncClient | None = None

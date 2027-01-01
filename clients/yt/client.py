@@ -130,6 +130,8 @@ class YtClient:
                  refresh_token: str = "", expires_at: float = 0.0):
         self.client_id, self.client_secret = client_id, client_secret
         self.access_token, self.refresh_token = access_token, refresh_token
+        # The refresh token settings held when this client was given its login: a renewal is stored only over that one.
+        self.stored_refresh = refresh_token
         self.expires_at = float(expires_at or 0.0)
         self.tokens_changed = False
         self._client: httpx.AsyncClient | None = None

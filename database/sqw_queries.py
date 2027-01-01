@@ -12,6 +12,7 @@ Key differences from other platforms:
 
 from __future__ import annotations
 import json
+from database import growth
 from database.scope import account_clause  # optional `account_id = ?` WHERE-injection
 import sqlite3
 from datetime import datetime, timezone
@@ -306,40 +307,8 @@ def _calc_growth_rate(current: int, past: int | None, hours: int) -> float | Non
 
 
 def get_sqw_growth_rates(conn: sqlite3.Connection) -> dict:
-    """Aggregate SqW growth rates for 24h, 7d, 30d."""
-    totals = conn.execute(
-        "SELECT COALESCE(SUM(views),0) as views, COALESCE(SUM(favorites_count),0) as faves, "
-        "COALESCE(SUM(comments_count),0) as comments, COALESCE(SUM(bookmarks_count),0) as bookmarks "
-        "FROM sqw_submissions"
-    ).fetchone()
-    current_views = totals["views"]
-    current_faves = totals["faves"]
-    current_comments = totals["comments"]
-    current_bookmarks = totals["bookmarks"]
-
-    rates = {}
-    for label, hours in [("24h", 24), ("7d", 168), ("30d", 720)]:
-        row = conn.execute(
-            """SELECT SUM(views) as views, SUM(favorites_count) as faves,
-                      SUM(comments_count) as comments, SUM(bookmarks_count) as bookmarks
-               FROM sqw_snapshots WHERE polled_at = (
-                   SELECT polled_at FROM sqw_snapshots
-                   WHERE polled_at <= datetime('now', ? || ' hours')
-                   ORDER BY polled_at DESC LIMIT 1
-               )""",
-            (str(-hours),),
-        ).fetchone()
-        past_views = row["views"] if row and row["views"] is not None else None
-        past_faves = row["faves"] if row and row["faves"] is not None else None
-        past_comments = row["comments"] if row and row["comments"] is not None else None
-        past_bookmarks = row["bookmarks"] if row and row["bookmarks"] is not None else None
-        rates[label] = {
-            "views_per_day": _calc_growth_rate(current_views, past_views, hours),
-            "faves_per_day": _calc_growth_rate(current_faves, past_faves, hours),
-            "comments_per_day": _calc_growth_rate(current_comments, past_comments, hours),
-            "bookmarks_per_day": _calc_growth_rate(current_bookmarks, past_bookmarks, hours),
-        }
-    return rates
+    return growth.rates(conn, "sqw", {
+        "views_per_day": "views", "faves_per_day": "favorites_count", "comments_per_day": "comments_count", "bookmarks_per_day": "bookmarks_count"})
 
 
 def get_sqw_submission_growth_rates(conn: sqlite3.Connection, submission_id: int) -> dict:

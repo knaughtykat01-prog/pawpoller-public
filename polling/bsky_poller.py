@@ -23,7 +23,7 @@ from clients.bsky.client import BskyClient
 from database.db import get_connection
 from polling.notifications import describe_error
 from polling.followers import capture_followers
-from database import bsky_queries
+from database import bsky_queries, others_posts
 from polling import notifications
 from polling.site_turns import site_turn
 
@@ -140,6 +140,7 @@ async def run_bsky_poll_cycle(account_id: int | None = None, force_full: bool = 
         handle = await client.validate_session()
         if not handle:
             raise ValueError("Bluesky login failed -- check identifier and app password")
+        others_posts.set_aside(conn, "bsky", account_id, handle)
 
         # Step 2: Discover posts
         _update_bsky_progress("searching", message="Fetching post list...")

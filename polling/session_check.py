@@ -209,22 +209,22 @@ async def _validate(code: str, s: dict):
     elif code == "e621":
         from polling.e621_poller import _get_or_create_client
         c = _get_or_create_client(s, s.get("e621_username", ""), s.get("e621_api_key", ""))
-    elif code == "fn":
-        from polling.fn_poller import _get_or_create_client
-        c = _get_or_create_client({
-            "fn_username": s.get("fn_username", ""), "fn_password": s.get("fn_password", ""),
-            "fn_refresh_token": s.get("fn_refresh_token", ""),
-            "fn_access_token": s.get("fn_access_token", "")})
+    elif code in ("fn", "sc"):
+        # Being checked renews this login and spends the old one, so the check must store the new one, and must not
+        # touch the client a poll is using. Settings are read again: an earlier check or a poll may have renewed it.
+        from polling.account_probe import probe_account
+        fresh = config.get_settings()
+        verdict = await probe_account(code, fresh, 0, True, fresh)     # True: the default account, on the bare keys
+        assert verdict is not None      # both sites have a test
+        if verdict["status"] == "error":
+            raise RuntimeError(verdict["detail"])
+        return {"ok": verdict["status"] == "ok", "detail": verdict["detail"]}
     elif code == "fbr":
         from polling.fbr_poller import _get_or_create_client
         c = _get_or_create_client(s, s.get("fbr_username", ""), s.get("fbr_api_key", ""))
     elif code == "r34":
         from polling.r34_poller import _get_or_create_client
         c = _get_or_create_client(s, s.get("r34_username", ""), s.get("r34_api_key", ""), s.get("r34_user_id", ""))
-    elif code == "sc":
-        from polling.sc_poller import _get_or_create_client
-        c = _get_or_create_client({k: s.get(k, "") for k in (
-            "sc_client_id", "sc_client_secret", "sc_access_token", "sc_refresh_token", "sc_token_expires_at")})
     elif code == "pic":
         # No login to expire: "valid" means the channel still exists under that name.
         from clients.pic.client import PicClient

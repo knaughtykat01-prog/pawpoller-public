@@ -17,7 +17,7 @@ class _FakeFn:
         self.username = kw.get("username", "")
         self.password = kw.get("password", "")
         self.access_token = "AT-new"
-        self.refresh_token = "RT-new"
+        self.refresh_token, self.stored_refresh = "RT-new", ""
 
     async def close(self):
         pass

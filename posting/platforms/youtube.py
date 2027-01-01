@@ -72,8 +72,8 @@ class YouTubePoster(PlatformPoster):
         if client is None or not client.tokens_changed:
             return
         try:
-            self._save_creds("yt", token_updates(client))
-            client.tokens_changed = False
+            self._save_creds("yt", token_updates(client), was={"yt_refresh_token": client.stored_refresh})
+            client.tokens_changed, client.stored_refresh = False, client.refresh_token
         except Exception:
             logger.debug("YouTube token persist failed", exc_info=True)
 

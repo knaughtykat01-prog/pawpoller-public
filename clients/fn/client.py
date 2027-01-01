@@ -151,6 +151,11 @@ class FnChallengeError(FnAuthError):
     """
 
 
+
+class FnBusyError(FnAuthError):
+    """FurryNetwork is down or rate-limiting, so it said nothing about the login: try again later, don't sign in again."""
+
+
 def _is_cf_challenge(resp) -> bool:
     """Cloudflare's interstitial, however it is dressed: the header it always sets, or the
     unmistakable title on the HTML it serves."""
@@ -180,6 +185,8 @@ class FnClient:
         self.password = password
         self.access_token = access_token
         self.refresh_token = refresh_token
+        # The refresh token settings held when this client was given its login: a renewal is stored only over that one.
+        self.stored_refresh = refresh_token
         self._token_expiry = 0.0
         self._client: httpx.AsyncClient | None = None
         self._user: dict | None = None
@@ -232,7 +239,8 @@ class FnClient:
                     "furrynetwork.com, then DevTools (F12) → Application → Local "
                     "Storage → furrynetwork.com → copy the refresh_token value."
                 )
-            raise FnAuthError(f"FurryNetwork auth failed: {msg}")
+            kind = FnBusyError if r.status_code == 429 or r.status_code >= 500 else FnAuthError
+            raise kind(f"FurryNetwork auth failed: {msg}")
         self.access_token = body.get("access_token", "") or self.access_token
         self.refresh_token = body.get("refresh_token", "") or self.refresh_token
         # Renew a minute early to avoid a mid-request expiry.

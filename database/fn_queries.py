@@ -13,6 +13,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
+from database import growth
 from database.scope import account_clause
 
 
@@ -227,27 +228,8 @@ def _calc_growth_rate(current: int, past: int | None, hours: int) -> float | Non
 
 
 def get_fn_growth_rates(conn: sqlite3.Connection) -> dict:
-    totals = conn.execute(
-        "SELECT COALESCE(SUM(views),0) as views, COALESCE(SUM(favorites_count),0) as favorites_count, "
-        "COALESCE(SUM(comments_count),0) as comments_count FROM fn_submissions"
-    ).fetchone()
-    rates = {}
-    for label, hours in [("24h", 24), ("7d", 168), ("30d", 720)]:
-        row = conn.execute(
-            """SELECT SUM(views) as views, SUM(favorites_count) as favorites_count,
-                      SUM(comments_count) as comments_count
-               FROM fn_snapshots WHERE polled_at = (
-                   SELECT polled_at FROM fn_snapshots
-                   WHERE polled_at <= datetime('now', ? || ' hours')
-                   ORDER BY polled_at DESC LIMIT 1)""",
-            (str(-hours),),
-        ).fetchone()
-        rates[label] = {
-            "views_per_day": _calc_growth_rate(totals["views"], row["views"] if row else None, hours),
-            "faves_per_day": _calc_growth_rate(totals["favorites_count"], row["favorites_count"] if row else None, hours),
-            "comments_per_day": _calc_growth_rate(totals["comments_count"], row["comments_count"] if row else None, hours),
-        }
-    return rates
+    return growth.rates(conn, "fn", {
+        "views_per_day": "views", "faves_per_day": "favorites_count", "comments_per_day": "comments_count"})
 
 
 def get_fn_submission_growth_rates(conn: sqlite3.Connection, submission_id: str) -> dict:

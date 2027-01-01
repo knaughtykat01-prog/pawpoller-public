@@ -64,14 +64,17 @@ def account_creds(account_id: int) -> tuple[dict, bool]:
     return config.resolve_account_credentials("ttv", account_id, is_default, config.get_settings()), is_default
 
 
-def save_tokens(client: TtvClient, account_id: int, is_default: bool) -> None:
-    """A renewed user token is written back so the next poll doesn't renew again."""
+def save_tokens(client: TtvClient, account_id: int, is_default: bool, signed_in: bool = False) -> None:
+    """A renewed user token is written back so the next poll doesn't renew again. A newer sign-in saved meanwhile
+    wins; *signed_in* is that sign-in, and always writes."""
     if not client.tokens_changed:
         return
-    config.save_settings({config.account_setting_key(account_id, f, is_default): v for f, v in (
+    was = {config.account_setting_key(account_id, "ttv_refresh_token", is_default): client.stored_refresh}
+    if not config.save_settings({config.account_setting_key(account_id, f, is_default): v for f, v in (
         ("ttv_access_token", client.access_token), ("ttv_refresh_token", client.refresh_token),
-        ("ttv_token_expires_at", client.token_expires_at))}, renewed=True)
-    client.tokens_changed = False
+        ("ttv_token_expires_at", client.token_expires_at))}, renewed=True, expect=None if signed_in else was):
+        logger.info("ttv: a newer sign-in was saved meanwhile, so the renewed one was not stored (account %s)", account_id)
+    client.tokens_changed, client.stored_refresh = False, client.refresh_token
 
 
 async def _connected_numbers(client: TtvClient) -> dict:
@@ -101,6 +104,7 @@ async def run_ttv_poll_cycle(account_id: int | None = None, force_full: bool = F
         _ac = get_connection()
         try:
             account_id = accounts_db.get_default_account_id(_ac, "ttv", create=True)
+            assert account_id is not None      # create=True: there is always one
         finally:
             _ac.close()
     creds, is_default = account_creds(account_id)
@@ -166,6 +170,10 @@ async def run_ttv_poll_cycle(account_id: int | None = None, force_full: bool = F
         duration = time.time() - start
         _progress("error", describe_error(e))
         logger.error("ttv poll failed: %s", describe_error(e), exc_info=True)
+        try:
+            save_tokens(client, account_id, is_default)          # even a failed cycle may have renewed it
+        except Exception:
+            logger.debug("ttv token persist failed", exc_info=True)
         if log_id:
             c = conn or get_connection()
             try:

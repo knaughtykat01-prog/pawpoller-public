@@ -13,6 +13,7 @@ instead of `views` (r34 exposes no view count).
 
 from __future__ import annotations
 import json
+from database import growth
 from database.scope import account_clause  # optional `account_id = ?` WHERE-injection
 import sqlite3
 from datetime import datetime, timezone
@@ -255,37 +256,8 @@ def _calc_growth_rate(current: int, past: int | None, hours: int) -> float | Non
 
 
 def get_r34_growth_rates(conn: sqlite3.Connection) -> dict:
-    totals = conn.execute(
-        "SELECT COALESCE(SUM(score),0) as score, "
-        "COALESCE(SUM(favorites_count),0) as favorites_count, "
-        "COALESCE(SUM(comments_count),0) as comments_count "
-        "FROM r34_submissions"
-    ).fetchone()
-    current_score = totals["score"]
-    current_faves = totals["favorites_count"]
-    current_comments = totals["comments_count"]
-
-    rates = {}
-    for label, hours in [("24h", 24), ("7d", 168), ("30d", 720)]:
-        row = conn.execute(
-            """SELECT SUM(score) as score, SUM(favorites_count) as favorites_count,
-                      SUM(comments_count) as comments_count
-               FROM r34_snapshots WHERE polled_at = (
-                   SELECT polled_at FROM r34_snapshots
-                   WHERE polled_at <= datetime('now', ? || ' hours')
-                   ORDER BY polled_at DESC LIMIT 1
-               )""",
-            (str(-hours),),
-        ).fetchone()
-        past_score = row["score"] if row and row["score"] is not None else None
-        past_faves = row["favorites_count"] if row and row["favorites_count"] is not None else None
-        past_comments = row["comments_count"] if row and row["comments_count"] is not None else None
-        rates[label] = {
-            "views_per_day": _calc_growth_rate(current_score, past_score, hours),
-            "faves_per_day": _calc_growth_rate(current_faves, past_faves, hours),
-            "comments_per_day": _calc_growth_rate(current_comments, past_comments, hours),
-        }
-    return rates
+    return growth.rates(conn, "r34", {
+        "views_per_day": "score", "faves_per_day": "favorites_count", "comments_per_day": "comments_count"})
 
 
 def get_r34_submission_growth_rates(conn: sqlite3.Connection, submission_id: str) -> dict:

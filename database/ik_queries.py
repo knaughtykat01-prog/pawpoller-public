@@ -13,6 +13,7 @@ Key differences from other platforms:
 
 from __future__ import annotations
 import json
+from database import growth
 from database.scope import account_clause  # optional `account_id = ?` WHERE-injection
 import sqlite3
 from datetime import datetime, timezone
@@ -253,37 +254,8 @@ def _calc_growth_rate(current: int, past: int | None, hours: int) -> float | Non
 
 
 def get_ik_growth_rates(conn: sqlite3.Connection) -> dict:
-    totals = conn.execute(
-        "SELECT COALESCE(SUM(likes),0) as likes, "
-        "COALESCE(SUM(comments_count),0) as comments, "
-        "COALESCE(SUM(reshares),0) as reshares "
-        "FROM ik_submissions"
-    ).fetchone()
-    current_likes = totals["likes"]
-    current_comments = totals["comments"]
-    current_reshares = totals["reshares"]
-
-    rates = {}
-    for label, hours in [("24h", 24), ("7d", 168), ("30d", 720)]:
-        row = conn.execute(
-            """SELECT SUM(likes) as likes,
-                      SUM(comments_count) as comments, SUM(reshares) as reshares
-               FROM ik_snapshots WHERE polled_at = (
-                   SELECT polled_at FROM ik_snapshots
-                   WHERE polled_at <= datetime('now', ? || ' hours')
-                   ORDER BY polled_at DESC LIMIT 1
-               )""",
-            (str(-hours),),
-        ).fetchone()
-        past_likes = row["likes"] if row and row["likes"] is not None else None
-        past_comments = row["comments"] if row and row["comments"] is not None else None
-        past_reshares = row["reshares"] if row and row["reshares"] is not None else None
-        rates[label] = {
-            "likes_per_day": _calc_growth_rate(current_likes, past_likes, hours),
-            "comments_per_day": _calc_growth_rate(current_comments, past_comments, hours),
-            "reshares_per_day": _calc_growth_rate(current_reshares, past_reshares, hours),
-        }
-    return rates
+    return growth.rates(conn, "ik", {
+        "likes_per_day": "likes", "comments_per_day": "comments_count", "reshares_per_day": "reshares"})
 
 
 def get_ik_submission_growth_rates(conn: sqlite3.Connection, submission_id: int) -> dict:

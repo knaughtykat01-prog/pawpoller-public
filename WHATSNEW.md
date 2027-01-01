@@ -2,6 +2,20 @@
 
 Generated from the release notes: each version's plain-language summary.
 
+## [4.93.10] - 2027-01-02 - Only your own numbers, and sign-ins stay where they belong
+
+> - Your X numbers no longer count other people's posts. Reposts saved before 4.93.6 were still in your totals, so these can drop after the next X check.
+> - Bluesky and Mastodon no longer count a post you reposted because it mentions you.
+> - Tumblr reblogs no longer count in your numbers. Their notes belong to the whole thread, not to you.
+> - "Views a day" and the other daily numbers were far too high on X, and on any site with more than one account. They are right now.
+> - A post you reposted from another of your own accounts still counts.
+> - If one of those posts is in your Library, the piece stays there. Junk it if you don't want it.
+> - With two FurryNetwork accounts, a check of one no longer uses the other's sign-in. Before, its works could be listed under the wrong account, or it could be signed out.
+> - A sign-in you save while PawPoller is checking or posting is no longer replaced by the old one.
+> - A sign-in that a site renews during a check is kept, even if the check then fails.
+> - PawPoller's regular sign-in check no longer uses up your FurryNetwork or SoundCloud sign-in, which could log you out.
+> - An artist's name with brackets in it can no longer turn into a link or formatting in your description.
+
 ## [4.93.9] - 2026-12-30 - Small fixes from the list
 
 > - A chapter you rename in the story's text now posts under its new name, unless you typed a title for it yourself.
@@ -231,13 +245,3 @@ Generated from the release notes: each version's plain-language summary.
 > - Updating a story on AO3 or SoFurry can no longer add every chapter again when the site's chapter list fails to load.
 > - If part of a story update fails on AO3, SquidgeWorld or SoFurry, PawPoller now says so and names the chapter.
 > - Choosing "Post and track" in setup now switches posting on. If your scheduled posts never go out, turn on Posting in Settings under Publishing defaults.
-
-## [4.88.11] - 2026-11-08 - Security fixes
-
-> - Art and posts found on an account marked "Never post" are no longer offered for import into your Library or Posts.
-> - Deleting a piece or a story can no longer reach the whole archive folder by mistake.
-> - Saving the Turnstile login protection with the secret box left empty keeps your saved key instead of turning protection off.
-> - Turnstile protection now has its own Turn off button.
-> - Connecting or adding a Mastodon account only accepts a public server address starting with https.
-> - On a hosted PawPoller, the artwork, story and backup folders stay inside its own storage.
-> - FurAffinity's journal page and sign-in pages in the desktop app can no longer pop up a Windows message box.

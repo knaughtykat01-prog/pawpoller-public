@@ -48,7 +48,7 @@ class FakeScClient:
 
     def __init__(self, client_id="", client_secret="", access_token="", refresh_token="", expires_at=0.0):
         self.client_id, self.client_secret = client_id, client_secret
-        self.access_token, self.refresh_token, self.expires_at = access_token, refresh_token, expires_at
+        self.access_token, self.refresh_token, self.expires_at = access_token, refresh_token, expires_at; self.stored_refresh = refresh_token
         self.tokens_changed = False
         self._me = None
         self.uploads: list[dict] = []

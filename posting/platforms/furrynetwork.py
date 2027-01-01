@@ -55,8 +55,7 @@ class FurryNetworkPoster(PlatformPoster):
         else:
             self._client.username = creds.get("fn_username", "")
             self._client.password = creds.get("fn_password", "")
-            if creds.get("fn_refresh_token"):
-                self._client.refresh_token = creds["fn_refresh_token"]
+            self._client.refresh_token = self._client.stored_refresh = creds.get("fn_refresh_token", "")
         return self._client
 
     def _persist_tokens(self) -> None:
@@ -90,7 +89,8 @@ class FurryNetworkPoster(PlatformPoster):
             if client.access_token:
                 upd["fn_access_token"] = client.access_token
             if upd:
-                self._save_creds("fn", upd)
+                self._save_creds("fn", upd, was={"fn_refresh_token": client.stored_refresh})
+                client.stored_refresh = client.refresh_token
         except Exception:
             # Never let bookkeeping fail a post that already succeeded.
             logger.debug("FN token persist failed", exc_info=True)

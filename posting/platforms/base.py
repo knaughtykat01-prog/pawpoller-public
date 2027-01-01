@@ -232,7 +232,7 @@ class PlatformPoster(ABC):
             conn.close()
         return config.resolve_account_credentials(platform, acct_id, is_default, settings)
 
-    def _save_creds(self, platform: str, values: dict[str, str]) -> None:
+    def _save_creds(self, platform: str, values: dict[str, str], was: dict[str, str] | None = None) -> bool:
         """Persist credential fields for THIS poster's account.
 
         The write-side mirror of :meth:`_resolve_creds`, and the only correct
@@ -254,9 +254,12 @@ class PlatformPoster(ABC):
         into ITS gallery. Both DeviantArt accounts died exactly this way on
         2026-08-19, and publication 173 — recorded against account 7 — landed
         in account 27's gallery on the way down.
+
+        *was*: the field(s) as this poster read them. A sign-in saved since then wins: nothing is written, and the
+        answer is False.
         """
         if not values:
-            return
+            return False
         import config
         from database.db import get_connection
         from database import accounts as _accts
@@ -265,16 +268,21 @@ class PlatformPoster(ABC):
             acct_id = self.account_id
             if acct_id is None:
                 acct_id = _accts.get_default_account_id(conn, platform, create=True)
+                assert acct_id is not None      # create=True: there is always one
                 self.account_id = acct_id
             acct = _accts.get_account(conn, acct_id)
             is_default = bool(acct["is_default"]) if acct else True
         finally:
             conn.close()
-        config.save_settings({
+        if not config.save_settings({
             config.account_setting_key(acct_id, field, is_default): value
             for field, value in values.items()
-        }, renewed=True)
+        }, renewed=True, expect={config.account_setting_key(acct_id, f, is_default): v for f, v in (was or {}).items()}):
+            logger.info("%s: a newer sign-in was saved meanwhile, so the renewed one was not stored (account %s)",
+                        platform, acct_id)
+            return False
         self._push_rotated_creds(platform)
+        return True
 
     @staticmethod
     def _push_rotated_creds(platform: str) -> None:

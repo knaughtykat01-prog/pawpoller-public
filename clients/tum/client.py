@@ -110,6 +110,12 @@ def _oauth1_header(method: str, url: str, params: dict, *, consumer_key: str,
     return "OAuth " + ", ".join(f'{_pe(k)}="{_pe(v)}"' for k, v in sorted(oauth.items()))
 
 
+def _is_reblog(post: dict) -> bool:
+    """A reblog's photos are the original blog's and its note count is the whole thread's, also when a blog reblogs
+    itself. So it is neither art to import nor a number to count. reblog_info=true adds these fields."""
+    return bool(post.get("reblogged_from_id") or post.get("reblogged_root_id"))
+
+
 class TumClient:
     """Async HTTP client for the Tumblr v2 API (read-only, API-key auth)."""
 
@@ -247,7 +253,7 @@ class TumClient:
     # -- Post Discovery -------------------------------------------------------
 
     async def get_all_post_uris(self) -> list[dict]:
-        """Fetch all posts for the blog (reblogs too, marked in _parse_post), newest first. Returns items
+        """Fetch all posts for the blog (reblogs too, marked `reblog`), newest first. Returns items
         carrying the raw post under 'post' (the listing already has note_count,
         so the details pass needs no extra round-trip). Offset/limit paging."""
         if not await self.ensure_logged_in():
@@ -276,7 +282,7 @@ class TumClient:
                 if not pid or pid in seen:
                     continue
                 seen.add(pid)
-                all_posts.append({"post_uri": pid, "post": post})
+                all_posts.append({"post_uri": pid, "post": post, "reblog": _is_reblog(post)})
 
             if len(posts) < limit:
                 break
@@ -335,10 +341,7 @@ class TumClient:
             "full_text": _strip_html(str(post.get("body") or post.get("caption") or "")),
             "username": post.get("blog_name", self._blog_name),
             "posted_at": posted_at,
-            # A reblog's photos are the original blog's: marked so it is never imported as this blog's art
-            # (TWREPLYIMPORT); its notes stay tracked. reblog_info=true adds the reblogged_* fields.
-            "content_type": ("reblog" if post.get("reblogged_from_id") or post.get("reblogged_root_id")
-                             else post.get("type", "post")),   # text/photo/quote/link/...
+            "content_type": "reblog" if _is_reblog(post) else post.get("type", "post"),   # text/photo/quote/link/...
             "rating": "General",
             "description": title,
             "keywords": [t for t in (post.get("tags") or []) if t],

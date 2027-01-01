@@ -7,6 +7,7 @@ Official Instagram Graph API. Metrics: views, reach, likes, comments, saved, sha
 
 from __future__ import annotations
 import json
+from database import growth
 from database.scope import account_clause  # optional `account_id = ?` WHERE-injection
 import sqlite3
 from datetime import datetime, timezone
@@ -243,34 +244,7 @@ def _calc_growth_rate(current: int, past: int | None, hours: int) -> float | Non
 
 
 def get_ig_growth_rates(conn: sqlite3.Connection) -> dict:
-    totals = conn.execute(
-        "SELECT COALESCE(SUM(views),0) as views, COALESCE(SUM(likes),0) as likes, "
-        "COALESCE(SUM(comments),0) as comments FROM ig_submissions"
-    ).fetchone()
-    current_views = totals["views"]
-    current_likes = totals["likes"]
-    current_comments = totals["comments"]
-
-    rates = {}
-    for label, hours in [("24h", 24), ("7d", 168), ("30d", 720)]:
-        row = conn.execute(
-            """SELECT SUM(views) as views, SUM(likes) as likes, SUM(comments) as comments
-               FROM ig_snapshots WHERE polled_at = (
-                   SELECT polled_at FROM ig_snapshots
-                   WHERE polled_at <= datetime('now', ? || ' hours')
-                   ORDER BY polled_at DESC LIMIT 1
-               )""",
-            (str(-hours),),
-        ).fetchone()
-        past_views = row["views"] if row and row["views"] is not None else None
-        past_likes = row["likes"] if row and row["likes"] is not None else None
-        past_comments = row["comments"] if row and row["comments"] is not None else None
-        rates[label] = {
-            "views_per_day": _calc_growth_rate(current_views, past_views, hours),
-            "faves_per_day": _calc_growth_rate(current_likes, past_likes, hours),
-            "comments_per_day": _calc_growth_rate(current_comments, past_comments, hours),
-        }
-    return rates
+    return growth.rates(conn, "ig", {"views_per_day": "views", "faves_per_day": "likes", "comments_per_day": "comments"})
 
 
 def get_ig_submission_growth_rates(conn: sqlite3.Connection, submission_id: str) -> dict:
