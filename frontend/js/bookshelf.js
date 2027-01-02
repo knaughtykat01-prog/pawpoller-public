@@ -338,6 +338,10 @@ window.Bookshelf = {
         const junkCount = this._works.filter(w => w.is_junk).length;
         const junkOpt = (junkCount || this._status === 'junk')
             ? `<option value="junk">🗑 Junk (${junkCount})</option>` : '';
+        // Pieces an older version made from posts the user only reposted (4.93.11). Theirs to sort out, never hidden for them.
+        const othersCount = this._works.filter(w => w.from_others && !w.is_junk).length;
+        const othersOpt = (othersCount || this._status === 'others')
+            ? `<option value="others">Other people's posts (${othersCount})</option>` : '';
         const shelfControls = isDisc ? '' : `
                 ${personaSel}
                 <input id="shelf-search" class="shelf-input" type="search" placeholder="Search — try tag:white_tiger -tag:sketch artist:…" title="Bare words match title/name. Fields: tag: platform: artist: persona: rating: type: series: status:  —  prefix with - (or use tag_exclude:) to exclude, comma for or, * for wildcard, quotes for spaces. e.g. tag:white_tiger -tag:sketch status:draft" value="${this.esc(this._search)}">
@@ -358,7 +362,7 @@ window.Bookshelf = {
                     <option value="drafts">Drafts</option>
                     <option value="unattributed">Missing artist</option>
                     <option value="needs_rating">Needs rating</option>
-                    ${junkOpt}
+                    ${othersOpt}${junkOpt}
                 </select>
                 <select id="shelf-platform" class="shelf-input shelf-sort" title="Filter by the site a work is live on">
                     <option value="">Every platform</option>
@@ -375,10 +379,11 @@ window.Bookshelf = {
                 <button type="button" class="shelf-switch" id="shelf-parts" role="switch"
                     aria-checked="${this._partsAll}">
                     <span class="shelf-switch-track" aria-hidden="true"></span>Show versions &amp; chapters</button>
-                ${arty && this._status !== 'junk' ? `
+                ${arty ? `
                 <span class="shelf-tools-sp"></span>
                 <button class="btn btn-sm${sel ? ' btn-primary' : ''}" data-mp-select type="button"
-                    title="Tick several pieces and post them in one go — each as its own submission, spread out over time">☑ ${sel ? 'Selecting…' : 'Select'}</button>
+                    title="Tick several pieces to post, rate, junk or restore them in one go">☑ ${sel ? 'Selecting…' : 'Select'}</button>` : ''}
+                ${arty && this._status !== 'junk' ? `
                 <a class="btn btn-sm" href="#/masterpieces/duplicates"
                     title="Find pieces that are the same image, or the same piece in different renders, and fold them into one">🔍 Find duplicates</a>
                 <a class="btn btn-primary btn-sm" href="#/artwork/new"
@@ -407,8 +412,15 @@ window.Bookshelf = {
         const so = el.querySelector('#shelf-sort');
         if (so) { so.value = this._sort; so.addEventListener('change', () => { this._sort = so.value; this._paint(); }); }
         const st = el.querySelector('#shelf-status');
-        // Re-renders the bar too: the junk view hides Select (there is nothing to post).
-        if (st) { st.value = this._status; st.addEventListener('change', () => { this._status = st.value; this._renderControls(); this._paint(); }); }
+        // Re-renders the bar too. Ticks don't follow into or out of the junk view: its Restore must not act on other pieces.
+        if (st) {
+            st.value = this._status;
+            st.addEventListener('change', () => {
+                if (window.Masterpieces && (this._status === 'junk') !== (st.value === 'junk')) Masterpieces._sel.clear();
+                this._status = st.value;
+                this._renderControls(); this._paint();
+            });
+        }
         const pf = el.querySelector('#shelf-platform');
         if (pf) { pf.value = this._platform; pf.addEventListener('change', () => { this._platform = pf.value; this._paint(); }); }
     },
@@ -473,6 +485,7 @@ window.Bookshelf = {
         }
         // Spec 087: pieces an import couldn't rate. Nothing posts or merges them until "Rate this piece".
         else if (this._status === 'needs_rating') list = list.filter(w => w.needs_rating);
+        else if (this._status === 'others') list = list.filter(w => w.from_others);
         // Field-scoped search (3.14.0): `tag:`, `-tag:`/`tag_exclude:`, `artist:`,
         // `platform:`, `persona:`, `rating:`, `type:`, `series:`, `status:`, with
         // bare words still meaning title/name. Falls back to the old substring
@@ -543,7 +556,7 @@ window.Bookshelf = {
         this._wireGrid(grid);
         // Select mode belongs to the shelf; leaving it for Discovered/Unfiled ends it.
         if (window.Masterpieces && Masterpieces._selMode
-            && (this._type === 'discovered' || this._type === 'unfiled' || this._status === 'junk')) {
+            && (this._type === 'discovered' || this._type === 'unfiled')) {
             Masterpieces._selMode = false; Masterpieces._sel.clear();
         }
         if (window.Masterpieces && Masterpieces._paintSelBar) Masterpieces._paintSelBar();
@@ -579,7 +592,7 @@ window.Bookshelf = {
             // filter when the honest answer is "nothing is junked".
             grid.innerHTML = this._status === 'junk'
                 ? `<div class="empty-state"><h3>The junk bin is empty</h3>
-                    <p class="muted">Nothing is hidden. Junk a piece from its page to move it here.</p></div>`
+                    <p class="muted">Nothing is hidden. Junk a piece from its page, or several with Select, to move them here.</p></div>`
                 : `<div class="empty-state"><h3>An empty shelf</h3>
                     <p class="muted">No works match this filter yet.</p></div>`;
             return;

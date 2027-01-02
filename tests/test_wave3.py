@@ -118,3 +118,28 @@ def test_a_part_that_raises_stops_the_chain_and_keeps_the_sent_ones(monkeypatch)
     out = asyncio.run(post_publisher._publish_thread_parts(parts, "mast", None, None, {"external_id": "5"}))
     assert [(o["part"], o["success"], o["error"]) for o in out] == [
         (11, False, "Mastodon couldn't take a thread part (ConnectionError)")]
+
+
+def test_x_posts_from_before_x_counted_views_are_left_out():
+    """X counts views since December 2022. Most of a long-time user's posts read 0, which made their typical post 0
+    and dropped X from the benchmarks, the best times and the tag scores (XZEROVIEWS)."""
+    conn = get_connection()
+    try:
+        rows = [(f"old{i}", 0, 50, "2019-05-06 10:00:00") for i in range(9)]
+        rows += [(f"new{i}", v, 5, "2026-07-21 20:00:00") for i, v in enumerate([100, 100, 100, 100, 300])]
+        for sid, views, likes, when in rows:
+            conn.execute("INSERT INTO tw_submissions (submission_id, title, views, likes, posted_at, keywords)"
+                         " VALUES (?, ?, ?, ?, ?, '[\"fox\"]')", (sid, sid, views, likes, when))
+        conn.commit()
+        ins = analytics_queries.get_posting_insights(conn, tz_offset_minutes=0)
+        when = analytics_queries.get_when_to_post(conn, span_days=0)
+        conn.execute("UPDATE tw_submissions SET keywords = '[\"fox\", \"old\"]' WHERE views = 0")
+        tags = analytics_queries.get_tag_performance(conn)["tags"]
+    finally:
+        conn.close()
+    assert ins["platforms"]["tw"] == {"metric": "views", "count": 5, "median": 100}
+    assert [o["ratio"] for o in ins["overperformers"]] == [3.0]
+    assert ins["weekday"][0]["count"] == 0 and ins["weekday"][1]["count"] == 5      # the old ones were a Monday
+    assert when["posts"] == 5
+    assert when["shares"]["faves"]["total"] == 9 * 50 + 5 * 5                       # their likes are real, and still count
+    assert [(t["tag"], t["index"], t["works"]) for t in tags] == [("fox", 1.0, 14)]     # "old" has no counted post: no score

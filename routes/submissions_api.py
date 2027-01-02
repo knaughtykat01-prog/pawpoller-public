@@ -26,7 +26,7 @@ from database.db import get_connection
 from database import accounts as accounts_db
 from database import personas as personas_db
 from database import masterpiece_queries
-from database import platform_metrics
+from database import others_posts, platform_metrics
 from posting import video_media
 from posting.artwork_importer import OTHERS_POSTS, _own_media_urls
 from database import posting_queries
@@ -337,6 +337,7 @@ def assemble_works(
     rollups: dict | None = None,    # artwork name -> masterpiece_queries.summarize_many row (4.47.0)
     scheduled: dict | None = None,  # (content_type, name) -> posting_queries.scheduled_parts rows (4.47.0)
     levels: dict | None = None,     # (content_type, name) -> peak level (spec 052)
+    others: set | None = None,      # artwork made only from other people's posts (others_posts.works)
 ) -> dict:
     """Pure grouping/filter/sort over already-fetched data (unit-testable).
 
@@ -510,6 +511,7 @@ def assemble_works(
                 # joined in here; `list_artworks()` reads only the folder and
                 # cannot know. Exposed rather than filtered: see list_works.
                 "is_junk": (junk or {}).get(a["name"], "") == "junk",
+                "from_others": a["name"] in (others or ()),
                 # Flattened through the SAME helper the posters use (core, then
                 # legacy `default`, then auxiliary, de-duplicated). Searching must
                 # see exactly the set that would be posted, or a `tag:` query and
@@ -678,6 +680,7 @@ def list_works(
             scheduled = posting_queries.scheduled_parts(conn)
             levels = {(r[0], r[1]): r[2] for r in conn.execute(
                 "SELECT content_type, work_name, peak_level FROM work_levels")}
+            others = others_posts.works(conn)
         finally:
             conn.close()
         return assemble_works(
@@ -690,6 +693,7 @@ def list_works(
             rollups=rollups,
             scheduled=scheduled,
             levels=levels,
+            others=others,
             acct_to_persona=acct_to_persona,
             personas=personas,
             type=type, persona=persona, search=search, sort=sort,

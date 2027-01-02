@@ -160,6 +160,7 @@ window.Masterpieces = {
                 if (act === 'none') this._sel.clear();
                 if (act === 'done') { this._selMode = false; this._sel.clear(); }
                 if (act === 'post') { this._openBatch(); return; }
+                if (act === 'junk' || act === 'restore') { this._junkPicked(act === 'junk' ? 'junk' : ''); return; }
                 this._repaintHost();
             });
             bar.addEventListener('change', async (e) => {          // spec 087: rate the ticked pieces
@@ -172,15 +173,43 @@ window.Masterpieces = {
             });
         }
         const n = this._sel.size;
+        const inJunk = !!(window.Bookshelf && Bookshelf._status === 'junk');
         bar.innerHTML = `
             <strong>${n} selected</strong>
             <button type="button" class="btn btn-sm" data-sel="all">Select all shown (${(this._lastList || []).length})</button>
             <button type="button" class="btn btn-sm" data-sel="none"${n ? '' : ' disabled'}>Clear</button>
+            ${inJunk ? `<button type="button" class="btn btn-sm btn-primary" data-sel="restore"${n ? '' : ' disabled'}>♻ Restore</button>` : `
             <select class="mp-input" data-sel-rate aria-label="Set rating for the selected pieces"${n ? '' : ' disabled'}>
                 <option value="">Set rating…</option><option value="general">General</option>
                 <option value="mature">Mature</option><option value="adult">Adult</option></select>
             <button type="button" class="btn btn-sm btn-primary" data-sel="post"${n ? '' : ' disabled'}>🎨 Post these…</button>
+            <button type="button" class="btn btn-sm" data-sel="junk"${n ? '' : ' disabled'}>🗑 Move to junk</button>`}
             <button type="button" class="btn btn-sm" data-sel="done">Done</button>`;
+    },
+
+    /* Junk or restore every ticked piece (4.93.11). Nothing is deleted, so restoring is the same button in the junk view. */
+    async _junkPicked(status) {
+        const names = [...this._sel];
+        const what = `${names.length} piece${names.length === 1 ? '' : 's'}`;
+        const shown = new Set((this._lastList || []).map(m => m.name));
+        const away = names.filter(n => !shown.has(n)).length;      // ticked under another filter, so easy to forget
+        if (!names.length || this._junking || (status && !window.confirm(
+            `Move ${what} to the junk bin?${away ? ` ${away} of them ${away === 1 ? "isn't" : "aren't"} on the screen now: you ticked ${away === 1 ? 'it' : 'them'} before you changed the filter.` : ''} Nothing is deleted. To bring them back, choose Junk in the Library's filter.`))) return;
+        this._junking = true;
+        try {
+            const r = await API.setMasterpieceStatuses(names, status);
+            const n = r.updated.length;
+            this._toast(r.missing ? 'error' : 'success', `${status ? 'Moved to junk' : 'Restored'}: ${n} piece${n === 1 ? '' : 's'}`
+                + (r.missing ? `. ${r.missing} couldn't be found` : ''));
+            this._sel.clear();
+            this._cache = null;
+            if (window.Bookshelf && document.getElementById('shelf-grid')) await Bookshelf.render();
+            this._paintSelBar();
+        } catch (err) {
+            this._toast('error', `Couldn't ${status ? 'move them to junk' : 'restore them'}: ` + (err.message || err));
+        } finally {
+            this._junking = false;
+        }
     },
 
     async _openBatch() {

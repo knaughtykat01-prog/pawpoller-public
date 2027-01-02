@@ -61,3 +61,21 @@ def test_status_endpoint_rejects_bad_status_and_unknown_name():
     assert r.status_code == 400
     r = client.post("/api/masterpieces/NoSuchNameAnywhere/status", json={"status": "junk"})
     assert r.status_code == 404
+
+
+def test_several_pieces_are_junked_and_restored_at_once():
+    client = _client()
+    conn = get_connection()
+    for n in ("One", "Two", "Three"):
+        mq.add_member(conn, n, "fa", n)
+    conn.commit()
+    r = client.post("/api/masterpieces/status", json={"names": ["One", "Two", "One", "Gone"], "status": "junk"})
+    assert r.status_code == 200 and r.json() == {"updated": ["One", "Two"], "missing": 1, "junk": True}
+    assert [mq.get_status(conn, n) for n in ("One", "Two", "Three", "Gone")] == ["junk", "junk", "", ""]
+    assert mq.member_pairs(conn, "One") == [("fa", "One")]        # hidden, nothing removed
+    assert client.post("/api/masterpieces/status", json={"names": ["One", "Two"], "status": ""}).status_code == 200
+    assert mq.get_status(conn, "One") == mq.get_status(conn, "Two") == ""
+    conn.close()
+    for bad in ({"names": [], "status": "junk"}, {"names": "One", "status": "junk"}, {"names": [1], "status": "junk"},
+                {"names": ["One"], "status": "gone"}, {"names": ["One"]}, {"names": ["One"], "status": ["junk"]}):
+        assert client.post("/api/masterpieces/status", json=bad).status_code == 400

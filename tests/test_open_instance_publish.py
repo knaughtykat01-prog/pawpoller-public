@@ -149,7 +149,8 @@ DESTROY_PATHS = [("delete", "/api/artwork/images/Some_Piece"), ("delete", "/api/
                  ("delete", "/api/masterpieces/Some_Piece/publication?platform=fa"),
                  ("post", "/api/posts/999999/remove-from-sites")]     # takes a journal down on its sites (4.90.0)
 STILL_OPEN = [("get", "/api/artwork/images"), ("patch", "/api/artwork/images/Some_Piece"),
-              ("post", "/api/masterpieces/Some_Piece/status"), ("post", "/api/masterpieces/Some_Piece/variants/x/split")]
+              ("post", "/api/masterpieces/Some_Piece/status"), ("post", "/api/masterpieces/status"),
+              ("post", "/api/masterpieces/Some_Piece/variants/x/split")]
 
 
 def test_removing_anything_is_refused_remote(open_app):

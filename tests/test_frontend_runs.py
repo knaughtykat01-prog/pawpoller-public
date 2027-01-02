@@ -1223,3 +1223,79 @@ def test_the_settings_posting_switch_saves_on_click(browser, app_url):
         assert not tab.errors, tab.errors
     finally:
         tab.close()
+
+
+@pytest.mark.parametrize("width", [1400, 390], ids=["computer", "phone"])
+def test_other_peoples_posts_are_junked_and_restored_in_one_go(browser, app_url, tmp_path, width):
+    """LIBOTHERS (4.93.11): the Library shows the pieces made from posts the user only reposted; "Select all shown",
+    untick one to keep, "Move to junk"; the junk view restores them the same way."""
+    from database import masterpiece_queries as mq
+    from database.db import get_connection
+    for n in ("Mine", "Theirs_1", "Theirs_2", "Theirs_3"):
+        (tmp_path / n).mkdir()
+        (tmp_path / n / "artwork.json").write_text('{"title": "%s", "rating": "general"}' % n, encoding="utf-8")
+    config.save_settings({"artwork_archive_path": str(tmp_path)})
+    conn = get_connection()
+    for n in ("Mine", "Theirs_1", "Theirs_2", "Theirs_3"):
+        conn.execute("INSERT INTO publications (content_type, story_name, platform, external_id, status) VALUES "
+                     "('artwork', ?, 'tw', ?, 'posted')", (n, n))
+        if n != "Mine":
+            conn.execute("INSERT INTO others_posts (platform, submission_id, account_id, data) VALUES ('tw', ?, 1, '{}')", (n,))
+    conn.commit()
+    tab = _Watched(browser, app_url, {"width": width, "height": 844})
+    page = tab.page
+    asked, agree = [], [False, True]
+
+    def answer(d):
+        asked.append(d.message)
+        d.accept() if agree.pop(0) else d.dismiss()
+    page.on("dialog", answer)
+
+    def names():
+        return sorted(page.evaluate("[...document.querySelectorAll('#shelf-grid .book[data-mp-name]')].map(b => b.dataset.mpName)"))
+
+    def pick(status):
+        if not page.locator("#shelf-status").is_visible():
+            page.locator("#shelf-fab").click()
+        page.locator("#shelf-status").select_option(status)
+
+    def press(sel):
+        b = page.locator(f'#mp-selbar [data-sel="{sel}"]')
+        box = b.bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width, (sel, box)
+        b.click()
+
+    def statuses():
+        return {n: s for n, s in mq.statuses(conn).items() if s}
+    try:
+        tab.open("#/library/browse")
+        assert names() == ["Mine", "Theirs_1", "Theirs_2", "Theirs_3"]            # nothing is hidden for the user
+        page.locator("[data-mp-select]").click()
+        page.locator('.book[data-mp-name="Mine"]').click()                        # ticked here, hidden by the filter next
+        pick("others")
+        assert names() == ["Theirs_1", "Theirs_2", "Theirs_3"]
+        press("all")
+        press("junk")
+        assert "Move 4 pieces" in asked[0] and "1 of them isn't on the screen" in asked[0] and statuses() == {}
+        press("none")
+        press("all")
+        page.locator('.book[data-mp-name="Theirs_2"]').click()                    # keep this one
+        assert page.locator("#mp-selbar strong").inner_text() == "2 selected"
+        page.screenshot(path=str(tmp_path / f"others-{width}.png"))
+        press("junk")
+        page.locator('.book[data-mp-name="Theirs_1"]').wait_for(state="detached")
+        page.locator('.book[data-mp-name="Theirs_2"]').wait_for()                 # the shelf is drawn again
+        assert names() == ["Theirs_2"]
+        assert statuses() == {"Theirs_1": "junk", "Theirs_3": "junk"} and "on the screen" not in asked[1]
+        assert all((tmp_path / n / "artwork.json").exists() for n in ("Theirs_1", "Theirs_3"))
+        pick("junk")
+        assert names() == ["Theirs_1", "Theirs_3"]
+        assert page.locator('#mp-selbar [data-sel="post"], #mp-selbar [data-sel="junk"]').count() == 0
+        press("all")
+        press("restore")
+        page.get_by_text("The junk bin is empty").wait_for()
+        assert statuses() == {}
+        assert not tab.errors, tab.errors
+    finally:
+        tab.close()
+        conn.close()

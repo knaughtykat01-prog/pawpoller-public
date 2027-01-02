@@ -2,6 +2,15 @@
 
 Generated from the release notes: each version's plain-language summary.
 
+## [4.93.11] - 2027-01-02 - Clear other people's art out of your Library
+
+> - The Library can now show the pieces that came from posts you only reposted. Choose "Other people's posts" in the filter that says "All works".
+> - Nothing is hidden for you: some may be your own art that someone else posted. You choose what goes.
+> - Press Select, then "Select all shown", untick what you want to keep, and press "Move to junk". Nothing is deleted.
+> - Changed your mind? Choose Junk in the same filter, press Select, and restore as many as you like at once.
+> - X is back in "Overperformers", the best times to post and the tag scores if most of your posts are older than December 2022, when X began counting views.
+> - On a phone, the bar for selected pieces no longer covers half the screen.
+
 ## [4.93.10] - 2027-01-02 - Only your own numbers, and sign-ins stay where they belong
 
 > - Your X numbers no longer count other people's posts. Reposts saved before 4.93.6 were still in your totals, so these can drop after the next X check.
@@ -234,14 +243,3 @@ Generated from the release notes: each version's plain-language summary.
 > - Patreon posting is new, so check your first few posts on Patreon itself.
 > - Hosted seats will be asked to accept their updated terms once: they now mention Patreon figures.
 > - On a copy with no password, someone else on your network can no longer delete anything.
-
-## [4.89.0] - 2026-11-09 - Asked at a better moment
-
-> - PawPoller now asks if it can count this copy just after it first checks your sites successfully, not only during sign-up.
-> - It's still your choice: nothing is sent unless you say yes, and you can change your mind in Settings → Diagnostics.
-> - If you left the box unticked at sign-up you'll be asked once more. A clear yes or No thanks is never asked again.
-> - The privacy policy now lists everything a check-in sends, so you'll be asked to accept the new version once.
-> - Your choices for check-ins, error reports and the Instagram picture relay now stay on each copy instead of syncing to a paired one.
-> - Updating a story on AO3 or SoFurry can no longer add every chapter again when the site's chapter list fails to load.
-> - If part of a story update fails on AO3, SquidgeWorld or SoFurry, PawPoller now says so and names the chapter.
-> - Choosing "Post and track" in setup now switches posting on. If your scheduled posts never go out, turn on Posting in Settings under Publishing defaults.

@@ -630,6 +630,11 @@ INSIGHT_PRIMARY = {   # the platform's headline engagement column
 INSIGHT_DATE_COL = {"ib": "create_datetime"}   # everything else: posted_at
 
 
+def _counted(code: str, value) -> bool:
+    """X counts views since December 2022 only. An older post reads 0, which says nothing about how it did."""
+    return bool(value) or code != "tw"
+
+
 def _parse_posted(raw):
     """Best-effort posted-at parse → (datetime|None, has_time). ISO first, then
     the scraped formats (FA's human-readable string); date-only rows (SQW/AO3)
@@ -693,6 +698,7 @@ def get_posting_insights(conn: sqlite3.Connection, tz_offset_minutes: int = 0,
             ).fetchall()
         except sqlite3.OperationalError:
             continue   # table/column missing on this install — skip platform
+        rows = [r for r in rows if _counted(code, r["m"])]
         vals = [(r["m"] or 0) for r in rows]
         if not vals:
             continue
@@ -902,7 +908,8 @@ def get_when_to_post(conn: sqlite3.Connection, *, zone_name: str | None = None,
         for key in ("views", "faves", "comments"):
             if cols[key]:
                 totals[key][code] = totals[key].get(code, 0) + sum(max(0, r[key] or 0) for r, _, _ in picked)
-        med = statistics.median([r["m"] or 0 for r, _, _ in picked])
+        picked = [p for p in picked if _counted(code, p[0]["m"])]
+        med = statistics.median([r["m"] or 0 for r, _, _ in picked]) if picked else 0
         if med <= 0:
             continue
         for r, local, has_time in picked:
@@ -1121,8 +1128,8 @@ def get_tag_performance(conn: sqlite3.Connection, min_works: int = 3,
     except Exception:
         PLATFORM_METRICS = {}
 
-    tag_agg: dict = defaultdict(lambda: {"works": 0, "reach": 0, "faves": 0, "ratios": []})
-    pair_agg: dict = defaultdict(lambda: {"works": 0, "ratios": []})
+    tag_agg: dict[str, dict[str, Any]] = defaultdict(lambda: {"works": 0, "reach": 0, "faves": 0, "ratios": []})
+    pair_agg: dict[tuple[str, str], dict[str, Any]] = defaultdict(lambda: {"works": 0, "ratios": []})
 
     for code, table in INSIGHT_TABLES.items():
         if platform and code != platform:
@@ -1136,9 +1143,9 @@ def get_tag_performance(conn: sqlite3.Connection, min_works: int = 3,
             ).fetchall()
         except sqlite3.OperationalError:
             continue   # table lacks keywords / the metric column on this install
-        ms = [(r["m"] or 0) for r in rows]
-        if not ms:
+        if not rows:
             continue
+        ms = [(r["m"] or 0) for r in rows if _counted(code, r["m"])] or [0]
         med = statistics.median(ms)
         for r in rows:
             tags = _cq._parse_tags(r["keywords"])
@@ -1146,7 +1153,7 @@ def get_tag_performance(conn: sqlite3.Connection, min_works: int = 3,
                 continue
             m = r["m"] or 0
             f = r["f"] or 0
-            ratio = (m / med) if med and med > 0 else 0.0
+            ratios = [] if not _counted(code, m) else [m / med if med > 0 else 0.0]
             norm = sorted({_norm_tag(t) for t in tags
                            if t and t.strip() and not _is_machine_tag(code, t)})
             for t in norm:
@@ -1154,7 +1161,7 @@ def get_tag_performance(conn: sqlite3.Connection, min_works: int = 3,
                 a["works"] += 1
                 a["reach"] += m
                 a["faves"] += f
-                a["ratios"].append(ratio)
+                a["ratios"] += ratios
             # Best pairs — bound the per-row combinatorics (skip mega-tagged rows
             # so one 80-tag piece can't emit thousands of pairs).
             if 2 <= len(norm) <= 25:
@@ -1162,13 +1169,13 @@ def get_tag_performance(conn: sqlite3.Connection, min_works: int = 3,
                     for j in range(i + 1, len(norm)):
                         p = pair_agg[(norm[i], norm[j])]
                         p["works"] += 1
-                        p["ratios"].append(ratio)
+                        p["ratios"] += ratios
 
     tags_out = []
     for t, a in tag_agg.items():
-        if a["works"] < min_works:
+        if a["works"] < min_works or not a["ratios"]:       # only on posts without a count: no score to give
             continue
-        idx = statistics.median(a["ratios"]) if a["ratios"] else 0
+        idx = statistics.median(a["ratios"])
         tags_out.append({
             "tag": t, "works": a["works"], "reach": a["reach"], "faves": a["faves"],
             "avg_reach": round(a["reach"] / a["works"]) if a["works"] else 0,
@@ -1179,9 +1186,9 @@ def get_tag_performance(conn: sqlite3.Connection, min_works: int = 3,
     pair_min = max(min_works, 3)
     pairs_out = []
     for (x, y), p in pair_agg.items():
-        if p["works"] < pair_min:
+        if p["works"] < pair_min or not p["ratios"]:
             continue
-        idx = statistics.median(p["ratios"]) if p["ratios"] else 0
+        idx = statistics.median(p["ratios"])
         pairs_out.append({"tags": [x, y], "works": p["works"], "index": round(idx, 2)})
     pairs_out.sort(key=lambda x: (x["index"], x["works"]), reverse=True)
 

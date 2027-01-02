@@ -242,3 +242,36 @@ def test_the_names_in_it_are_masked_in_an_error_report(conn, monkeypatch):
     assert others_posts.set_aside(conn, "tw", acct, "mine") == 1
     monkeypatch.setattr(techcentre, "_names_cache", (0.0, frozenset(), ()))
     assert {"someone", "passer_by"} <= techcentre._other_people()[0]
+
+
+# ── The Library pieces made from such posts (4.93.11) ───────────────────────────────
+
+def _upload(conn, piece, platform, sid):
+    conn.execute("INSERT INTO publications (content_type, story_name, platform, external_id, status) VALUES "
+                 "('artwork', ?, ?, ?, 'posted')", (piece, platform, sid))
+
+
+def test_a_piece_is_other_peoples_only_when_every_upload_is(conn):
+    from database import masterpiece_queries as mq
+    acct = _account(conn, "tw")
+    _tweet(conn, acct, "1", "mine", 100)
+    for sid in "234":
+        _tweet(conn, acct, sid, "someone", 900)
+    _upload(conn, "Mine", "tw", "1")
+    _upload(conn, "Theirs", "tw", "2")
+    _upload(conn, "Both", "tw", "3")
+    mq.add_member(conn, "Both", "tw", "1")
+    _upload(conn, "Linked", "tw", "4")
+    mq.add_member(conn, "Linked", "tw", "4")
+    _upload(conn, "Never_Posted", "tw", "")
+    conn.commit()
+    assert others_posts.works(conn) == set()                 # nothing is called someone else's before the check says so
+    assert others_posts.set_aside(conn, "tw", acct, "mine") == 3
+    assert others_posts.works(conn) == {"Theirs", "Linked"}
+
+
+def test_the_library_marks_them_and_hides_none():
+    from routes.submissions_api import assemble_works
+    works = assemble_works(stories=[], artworks=[{"name": "Mine", "title": "Mine"}, {"name": "Theirs", "title": "Theirs"}],
+                           pubs=[], acct_to_persona={}, personas={}, others={"Theirs"})["works"]
+    assert {w["name"]: (w["from_others"], w["is_junk"]) for w in works} == {"Mine": (False, False), "Theirs": (True, False)}

@@ -108,6 +108,26 @@ def rate_masterpieces(body: dict):
     return {"rated": done, "failed": failed, "rating": rating}
 
 
+@masterpieces_router.post("/status")
+def set_masterpiece_statuses(body: dict):
+    """Junk or restore several pieces at once. Body: {names: [...], status: 'junk' | ''}. Declared before /{name}."""
+    names, status = (body or {}).get("names"), (body or {}).get("status")
+    if not isinstance(status, str) or status not in _MP_STATUSES:
+        raise HTTPException(400, detail="status must be 'junk' or '' (restore)")
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+        raise HTTPException(400, detail="names must list at least one piece")
+    conn = get_connection()
+    try:
+        known = set(mq.statuses(conn)) | {a["name"] for a in artwork_reader.list_artworks()}
+        done = [n for n in dict.fromkeys(names) if n in known]
+        for n in done:
+            mq.set_status(conn, n, status)
+        conn.commit()
+        return {"updated": done, "missing": len(set(names) - known), "junk": status == "junk"}
+    finally:
+        conn.close()
+
+
 # ── De-duplication (2.144.0) ──────────────────────────────────────────────────
 # NOTE: these MUST be declared before the generic /{name} route, else Starlette
 # captures "/duplicates" as name="duplicates".

@@ -91,3 +91,14 @@ def set_aside(conn: sqlite3.Connection, platform: str, account_id: int | None, h
     if moved:
         logger.info("%s: %d posts by other people no longer count as account %s's own", platform.upper(), moved, account_id)
     return moved
+
+
+def works(conn: sqlite3.Connection) -> set[str]:
+    """Library artwork whose every upload is a post set aside here. A piece with one post of the user's own is not in it."""
+    return {r[0] for r in conn.execute("""
+        WITH uploads AS (
+            SELECT story_name AS name, platform, external_id AS sid FROM publications
+             WHERE content_type = 'artwork' AND external_id != ''
+            UNION SELECT masterpiece_name, platform, submission_id FROM masterpiece_members)
+        SELECT name FROM uploads LEFT JOIN others_posts o ON o.platform = uploads.platform AND o.submission_id = uploads.sid
+         GROUP BY name HAVING COUNT(*) = COUNT(o.id)""")}
